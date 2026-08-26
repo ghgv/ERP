@@ -1,0 +1,2264 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    >
+
+    <title>Purchase Order Manager</title>
+
+    <link
+        rel="stylesheet"
+        href="/style.css"
+    >
+</head>
+
+<body>
+
+<div class="app">
+
+    <!-- ====================================================== -->
+    <!-- HEADER -->
+    <!-- ====================================================== -->
+
+    <header class="app-header">
+
+        <div class="brand">
+
+            <div class="brand-title">
+                Purchase Order Manager
+            </div>
+
+            <div class="brand-subtitle">
+                Control comercial y financiero
+            </div>
+
+        </div>
+
+    </header>
+
+
+    <!-- ====================================================== -->
+    <!-- NAVEGACIÓN -->
+    <!-- ====================================================== -->
+
+    <nav class="main-nav">
+
+        <button
+            id="navPO"
+            class="nav-button active"
+            type="button"
+        >
+            Purchase Orders
+        </button>
+
+
+        <button
+            id="navCotizaciones"
+            class="nav-button"
+            type="button"
+        >
+            Cotizaciones
+        </button>
+
+        <button
+            id="navClientes"
+            class="nav-button"
+            type="button"
+        >
+            Clientes
+        </button>
+
+    </nav>
+
+
+    <main class="container">
+
+
+        <!-- ================================================== -->
+        <!-- PURCHASE ORDERS -->
+        <!-- ================================================== -->
+
+        <section
+            id="vistaPO"
+            class="view active"
+        >
+
+            <!-- ============================================== -->
+            <!-- HEADER -->
+            <!-- ============================================== -->
+
+            <div class="page-header">
+
+                <div>
+
+                    <h1>
+                        Purchase Orders
+                    </h1>
+
+                    <p>
+                        Seguimiento de órdenes de compra,
+                        costos, GP e impuestos.
+                    </p>
+
+                </div>
+
+
+                <div class="page-actions">
+
+                <button
+                    id="btnExportar"
+                    class="btn btn-secondary"
+                    type="button"
+                >
+                    Exportar estadísticas
+                </button>
+
+                <button
+                    id="btnNueva"
+                    class="btn btn-primary"
+                    type="button"
+                >
+                    + Nueva PO
+                </button>
+
+            </div>
+
+            </div>
+
+
+            <!-- ============================================== -->
+            <!-- DASHBOARD -->
+            <!-- ============================================== -->
+
+            <section class="dashboard">
+
+                <div class="dashboard-card">
+
+                    <div class="dashboard-label">
+                        Purchase Orders
+                    </div>
+
+                    <div
+                        id="totalPO"
+                        class="dashboard-value"
+                    >
+                        0
+                    </div>
+
+                    <div class="dashboard-description">
+                        Registros encontrados
+                    </div>
+
+                </div>
+
+
+                <div class="dashboard-card">
+
+                    <div class="dashboard-label">
+                        Venta neta
+                    </div>
+
+                    <div
+                        id="valorTotal"
+                        class="dashboard-value"
+                    >
+                        0.00
+                    </div>
+
+                    <div class="dashboard-description">
+                        Valor PO antes de impuestos
+                    </div>
+
+                </div>
+
+
+                <div class="dashboard-card">
+
+                    <div class="dashboard-label">
+                        Costo
+                    </div>
+
+                    <div
+                        id="costoTotal"
+                        class="dashboard-value"
+                    >
+                        0.00
+                    </div>
+
+                    <div class="dashboard-description">
+                        Costo calculado
+                    </div>
+
+                </div>
+
+
+                <div class="dashboard-card">
+
+                    <div class="dashboard-label">
+                        Gross Profit
+                    </div>
+
+                    <div
+                        id="grossProfitTotal"
+                        class="dashboard-value"
+                    >
+                        0.00
+                    </div>
+
+                    <div class="dashboard-description">
+                        Utilidad bruta
+                    </div>
+
+                </div>
+
+
+                <div class="dashboard-card">
+
+                    <div class="dashboard-label">
+                        GP %
+                    </div>
+
+                    <div
+                        id="gpTotal"
+                        class="dashboard-value"
+                    >
+                        0.00%
+                    </div>
+
+                    <div class="dashboard-description">
+                        Margen consolidado
+                    </div>
+
+                </div>
+
+
+                <div class="dashboard-card">
+
+                    <div class="dashboard-label">
+                        Impuestos
+                    </div>
+
+                    <div
+                        id="impuestosTotal"
+                        class="dashboard-value"
+                    >
+                        0.00
+                    </div>
+
+                    <div class="dashboard-description">
+                        Impuestos calculados
+                    </div>
+
+                </div>
+
+            </section>
+
+
+            <!-- ============================================== -->
+            <!-- FILTROS -->
+            <!-- ============================================== -->
+
+            <section class="filter-panel">
+
+                <!-- BUSCAR -->
+
+                <div class="filter-search">
+
+                    <label for="buscar">
+                        Buscar
+                    </label>
+
+                    <input
+                        id="buscar"
+                        type="text"
+                        placeholder="PO, GPMID, asunto, cliente, fabricante o PM..."
+                        autocomplete="off"
+                    >
+
+                </div>
+
+
+                <!-- FECHA DESDE -->
+
+                <div class="filter-field">
+
+                    <label for="filtroFechaDesde">
+                        Fecha desde
+                    </label>
+
+                    <input
+                        type="date"
+                        id="filtroFechaDesde"
+                    >
+
+                </div>
+
+
+                <!-- FECHA HASTA -->
+
+                <div class="filter-field">
+
+                    <label for="filtroFechaHasta">
+                        Fecha hasta
+                    </label>
+
+                    <input
+                        type="date"
+                        id="filtroFechaHasta"
+                    >
+
+                </div>
+
+
+                <!-- CLIENTE -->
+
+                <div class="filter-field">
+
+                    <label for="filtroCliente">
+                        Cliente
+                    </label>
+
+                    <select id="filtroCliente">
+
+                        <option value="">
+                            Todos
+                        </option>
+
+                    </select>
+
+                </div>
+
+
+                <!-- FABRICANTE -->
+
+                <div class="filter-field">
+
+                    <label for="filtroFabricante">
+                        Fabricante
+                    </label>
+
+                    <select id="filtroFabricante">
+
+                        <option value="">
+                            Todos
+                        </option>
+
+                    </select>
+
+                </div>
+
+
+                <!-- PM -->
+
+                <div class="filter-field">
+
+                    <label for="filtroPM">
+                        Project Manager
+                    </label>
+
+                    <select id="filtroPM">
+
+                        <option value="">
+                            Todos
+                        </option>
+
+                    </select>
+
+                </div>
+
+
+                <!-- ESTATUS -->
+
+                <div class="filter-field">
+
+                    <label for="filtroEstatus">
+                        Estatus
+                    </label>
+
+                    <select id="filtroEstatus">
+
+                        <option value="">
+                            Todos
+                        </option>
+
+                        <option value="Recibida">
+                            Recibida
+                        </option>
+
+                        <option value="En proceso">
+                            En proceso
+                        </option>
+
+                        <option value="Completada">
+                            Completada
+                        </option>
+
+                        <option value="Cancelada">
+                            Cancelada
+                        </option>
+
+                    </select>
+
+                </div>
+
+
+                <!-- LIMPIAR -->
+
+                <div class="filter-field filter-action">
+
+                    <label>
+                        &nbsp;
+                    </label>
+
+                    <button
+                        id="btnLimpiarFiltros"
+                        type="button"
+                        class="btn btn-secondary"
+                    >
+                        Limpiar filtros
+                    </button>
+
+                </div>
+
+            </section>
+
+
+            <!-- ============================================== -->
+            <!-- TABLA PURCHASE ORDERS -->
+            <!-- ============================================== -->
+
+            <section class="table-card">
+
+                <div class="table-header">
+
+                    <div>
+
+                        <h2>
+                            Órdenes de compra
+                        </h2>
+
+                        <span id="contadorResultados">
+                            0 registros
+                        </span>
+
+                    </div>
+
+                </div>
+
+
+                <div class="table-wrapper">
+
+                    <table>
+
+                        <thead>
+
+                        <tr>
+
+                            <th>
+                                Cliente
+                            </th>
+
+                            <th>
+                                PO Cliente
+                            </th>
+
+                            <th>
+                                GPMID
+                            </th>
+
+                            <th>
+                                Asunto
+                            </th>
+
+                            <th>
+                                Fecha
+                            </th>
+
+                            <th>
+                                Fabricante
+                            </th>
+
+                            <th>
+                                PM
+                            </th>
+
+                            <th class="number-column">
+                                Venta
+                            </th>
+
+                            <th class="number-column">
+                                GP %
+                            </th>
+
+                            <th class="number-column">
+                                GP
+                            </th>
+
+                            <th class="number-column">
+                                Costo
+                            </th>
+
+                            <th class="number-column">
+                                Impuesto
+                            </th>
+
+                            <th class="number-column">
+                                Total
+                            </th>
+
+                            <th>
+                                Estatus
+                            </th>
+
+                            <th>
+                                Archivo
+                            </th>
+
+                            <th class="actions-column">
+                                Acciones
+                            </th>
+
+                        </tr>
+
+                        </thead>
+
+
+                        <tbody id="tablaPO">
+                        </tbody>
+
+                    </table>
+
+                </div>
+
+
+                <div
+                    id="sinResultados"
+                    class="empty-state"
+                    style="display:none;"
+                >
+
+                    <h3>
+                        No se encontraron Purchase Orders
+                    </h3>
+
+                    <p>
+                        Crea una PO o modifica los filtros.
+                    </p>
+
+                </div>
+
+            </section>
+
+        </section>
+
+
+
+        <!-- ================================================== -->
+        <!-- COTIZACIONES -->
+        <!-- ================================================== -->
+
+        <section
+            id="vistaCotizaciones"
+            class="view"
+        >
+            <div class="page-header">
+                <div>
+                    <h1>Cotizaciones</h1>
+                    <p>
+                        Versiones históricas, costos, impuestos y Gross Profit
+                        por línea.
+                    </p>
+                </div>
+
+                <button
+                    id="btnNuevaCotizacion"
+                    class="btn btn-primary"
+                    type="button"
+                >
+                    + Nueva cotización
+                </button>
+            </div>
+
+            <section class="dashboard quote-dashboard">
+                <div class="dashboard-card">
+                    <div class="dashboard-label">Cotizaciones</div>
+                    <div id="totalCotizaciones" class="dashboard-value">0</div>
+                    <div class="dashboard-description">Versiones guardadas</div>
+                </div>
+
+                <div class="dashboard-card">
+                    <div class="dashboard-label">Venta</div>
+                    <div id="ventaCotizaciones" class="dashboard-value">0.00</div>
+                    <div class="dashboard-description">Venta de las versiones mostradas</div>
+                </div>
+
+                <div class="dashboard-card">
+                    <div class="dashboard-label">Costo</div>
+                    <div id="costoCotizaciones" class="dashboard-value">0.00</div>
+                    <div class="dashboard-description">Costo consolidado</div>
+                </div>
+
+                <div class="dashboard-card">
+                    <div class="dashboard-label">Gross Profit</div>
+                    <div id="gpCotizaciones" class="dashboard-value">0.00</div>
+                    <div class="dashboard-description">Utilidad bruta</div>
+                </div>
+
+                <div class="dashboard-card">
+                    <div class="dashboard-label">GP %</div>
+                    <div id="gpPctCotizaciones" class="dashboard-value">0.00%</div>
+                    <div class="dashboard-description">Margen consolidado</div>
+                </div>
+            </section>
+
+            <section class="filter-panel">
+                <div class="filter-search">
+                    <label for="buscarCotizacion">Buscar</label>
+                    <input
+                        id="buscarCotizacion"
+                        type="text"
+                        placeholder="Cotización, cliente, asunto o estatus..."
+                        autocomplete="off"
+                    >
+                </div>
+
+                <div class="filter-field">
+                    <label for="filtroCotCliente">Cliente</label>
+                    <select id="filtroCotCliente">
+                        <option value="">Todos</option>
+                    </select>
+                </div>
+
+                <div class="filter-field">
+                    <label for="filtroCotEstatus">Estatus</label>
+                    <select id="filtroCotEstatus">
+                        <option value="">Todos</option>
+                        <option value="Borrador">Borrador</option>
+                        <option value="Enviada">Enviada</option>
+                        <option value="Aprobada">Aprobada</option>
+                        <option value="Rechazada">Rechazada</option>
+                        <option value="Vencida">Vencida</option>
+                    </select>
+                </div>
+            </section>
+
+            <section class="table-card">
+                <div class="table-header">
+                    <div>
+                        <h2>Histórico de cotizaciones</h2>
+                        <span id="contadorCotizaciones">0 registros</span>
+                    </div>
+                </div>
+
+                <div class="table-wrapper">
+                    <table class="quotes-table">
+                        <thead>
+                            <tr>
+                                <th>Cotización</th>
+                                <th>Versión</th>
+                                <th>Cliente</th>
+                                <th>Fecha</th>
+                                <th>Asunto</th>
+                                <th>Moneda</th>
+                                <th class="number-column">Venta</th>
+                                <th class="number-column">Costo</th>
+                                <th class="number-column">GP</th>
+                                <th class="number-column">GP %</th>
+                                <th class="number-column">Impuestos</th>
+                                <th class="number-column">Total</th>
+                                <th>Estatus</th>
+                                <th class="actions-column">Acciones</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tablaCotizaciones"></tbody>
+                    </table>
+                </div>
+
+                <div
+                    id="sinCotizaciones"
+                    class="empty-state"
+                    style="display:none;"
+                >
+                    <h3>No hay cotizaciones</h3>
+                    <p>Crea la primera cotización para comenzar.</p>
+                </div>
+            </section>
+        </section>
+
+        <!-- ================================================== -->
+        <!-- CLIENTES -->
+        <!-- ================================================== -->
+
+        <section
+            id="vistaClientes"
+            class="view"
+        >
+
+            <div class="page-header">
+
+                <div>
+
+                    <h1>
+                        Clientes
+                    </h1>
+
+                    <p>
+                        Administración de clientes,
+                        moneda e impuestos.
+                    </p>
+
+                </div>
+
+
+                <button
+                    id="btnNuevoCliente"
+                    class="btn btn-primary"
+                    type="button"
+                >
+                    + Nuevo cliente
+                </button>
+
+            </div>
+
+
+            <!-- ============================================== -->
+            <!-- BUSCADOR CLIENTES -->
+            <!-- ============================================== -->
+
+            <section class="filter-panel clients-filter">
+
+                <div class="filter-search">
+
+                    <label for="buscarCliente">
+                        Buscar cliente
+                    </label>
+
+                    <input
+                        id="buscarCliente"
+                        type="text"
+                        placeholder="Nombre, razón social, NIT o país..."
+                        autocomplete="off"
+                    >
+
+                </div>
+
+            </section>
+
+
+            <!-- ============================================== -->
+            <!-- TABLA CLIENTES -->
+            <!-- ============================================== -->
+
+            <section class="table-card">
+
+                <div class="table-header">
+
+                    <div>
+
+                        <h2>
+                            Clientes
+                        </h2>
+
+                        <span id="contadorClientes">
+                            0 clientes
+                        </span>
+
+                    </div>
+
+                </div>
+
+
+                <div class="table-wrapper">
+
+                    <table class="clients-table">
+
+                        <thead>
+
+                        <tr>
+
+                            <th>
+                                Cliente
+                            </th>
+
+                            <th>
+                                Razón social
+                            </th>
+
+                            <th>
+                                Identificación fiscal
+                            </th>
+
+                            <th>
+                                País
+                            </th>
+
+                            <th>
+                                Impuesto
+                            </th>
+
+                            <th class="number-column">
+                                %
+                            </th>
+
+                            <th>
+                                Moneda
+                            </th>
+
+                            <th class="actions-column">
+                                Acciones
+                            </th>
+
+                        </tr>
+
+                        </thead>
+
+
+                        <tbody id="tablaClientes">
+                        </tbody>
+
+                    </table>
+
+                </div>
+
+
+                <div
+                    id="sinClientes"
+                    class="empty-state"
+                    style="display:none;"
+                >
+
+                    <h3>
+                        No hay clientes
+                    </h3>
+
+                    <p>
+                        Cree el primer cliente para comenzar.
+                    </p>
+
+                </div>
+
+            </section>
+
+        </section>
+
+    </main>
+
+</div>
+
+
+
+<!-- ========================================================== -->
+<!-- MODAL COTIZACIÓN -->
+<!-- ========================================================== -->
+
+<div id="modalCotizacion" class="modal">
+    <div class="modal-content quote-modal">
+        <div class="modal-header">
+            <div>
+                <h2 id="modalCotizacionTitulo">Nueva cotización</h2>
+                <p id="modalCotizacionDescripcion">
+                    Precio de lista manual, descuento, cantidad, impuestos y GP por línea.
+                </p>
+            </div>
+
+            <button
+                id="cerrarModalCotizacion"
+                class="modal-close"
+                type="button"
+            >
+                ×
+            </button>
+        </div>
+
+        <form id="formCotizacion">
+            <input type="hidden" id="cotizacionOrigenId">
+            <input type="hidden" id="cotizacionModo" value="new">
+
+            <div class="form-section">
+                <div class="form-section-title">
+                    <h3>Información general</h3>
+                    <p>
+                        La moneda y el IVA se toman de la configuración del cliente.
+                    </p>
+                    <div class="form-group">
+                        <label for="cotLeadTime">
+                            Lead Time
+                        </label>
+
+                        <input
+                            id="cotLeadTime"
+                            type="text"
+                            placeholder="Ej. 4-6 semanas"
+                        >
+                    </div>
+                </div>
+
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label for="cotClienteId">Cliente <span class="required">*</span></label>
+                        <select id="cotClienteId" required>
+                            <option value="">Seleccione cliente...</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="cotNumero">Número cotización <span class="required">*</span></label>
+                        <input id="cotNumero" type="text" placeholder="Ej. Q-2026-0001" required>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="cotVersion">Versión</label>
+                        <input id="cotVersion" type="text" value="1" readonly>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="cotFecha">Fecha <span class="required">*</span></label>
+                        <input id="cotFecha" type="date" required>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="cotValidaHasta">Válida hasta</label>
+                        <input id="cotValidaHasta" type="date">
+                    </div>
+
+                    <div class="form-group">
+                        <label for="cotEstatus">Estatus</label>
+                        <select id="cotEstatus">
+                            <option value="Borrador">Borrador</option>
+                            <option value="Enviada">Enviada</option>
+                            <option value="Aprobada">Aprobada</option>
+                            <option value="Rechazada">Rechazada</option>
+                            <option value="Vencida">Vencida</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group form-group-full">
+                        <label for="cotAsunto">Asunto</label>
+                        <input id="cotAsunto" type="text" placeholder="Asunto de la cotización">
+                    </div>
+                </div>
+            </div>
+
+            <div class="form-section">
+                <div class="form-section-title">
+                    <h3>Configuración del cliente</h3>
+                    <p>
+                        IVA general e impuestos por Hardware, Software y Servicios.
+                    </p>
+                </div>
+
+                <div class="client-financial-info quote-client-info">
+                    <div>
+                        <span>Moneda</span>
+                        <strong id="cotMoneda">—</strong>
+                    </div>
+                    <div>
+                        <span id="cotIvaNombre">IVA</span>
+                        <strong id="cotIvaPct">0.00%</strong>
+                    </div>
+                    <div>
+                        <span>Hardware</span>
+                        <strong id="cotTaxHardware">0.00%</strong>
+                    </div>
+                    <div>
+                        <span>Software</span>
+                        <strong id="cotTaxSoftware">0.00%</strong>
+                    </div>
+                    <div>
+                        <span>Servicios</span>
+                        <strong id="cotTaxServicios">0.00%</strong>
+                    </div>
+                </div>
+            </div>
+
+            <div class="form-section quote-lines-section">
+                <div class="form-section-title quote-lines-title">
+                    <div>
+                        <h3>Líneas de cotización</h3>
+                        <p>
+                            GP% es margen sobre venta. Cambiar cualquier valor recalcula inmediatamente.
+                        </p>
+                    </div>
+
+                    <button
+                        id="btnAgregarLineaCot"
+                        type="button"
+                        class="btn btn-secondary"
+                    >
+                        + Agregar línea
+                    </button>
+                </div>
+
+                <div class="table-wrapper quote-lines-wrapper">
+                    <table class="quote-lines-table">
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>SKU</th>
+                                <th>Descripción</th>
+                                <th>Tipo</th>
+                                <th>Precio lista</th>
+                                <th>Desc. %</th>
+                                <th>Cant.</th>
+                                <th>GP %</th>
+                                <th>Costo</th>
+                                <th>Venta</th>
+                                <th>Imp. tipo</th>
+                                <th>IVA</th>
+                                <th>Total</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody id="cotLineas"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="form-section">
+                <div class="form-section-title">
+                    <h3>Resumen</h3>
+                    <p>
+                        GP total = (Venta total − Costo total) / Venta total.
+                    </p>
+                </div>
+
+                <div class="financial-summary quote-summary">
+                    <div>
+                        <span>Venta</span>
+                        <strong id="cotResumenVenta">0.00</strong>
+                    </div>
+                    <div>
+                        <span>Costo</span>
+                        <strong id="cotResumenCosto">0.00</strong>
+                    </div>
+                    <div>
+                        <span>Gross Profit</span>
+                        <strong id="cotResumenGP">0.00</strong>
+                    </div>
+                    <div>
+                        <span>GP TOTAL</span>
+                        <strong id="cotResumenGPPct">0.00%</strong>
+                    </div>
+                    <div>
+                        <span>Impuestos tipo</span>
+                        <strong id="cotResumenProductTax">0.00</strong>
+                    </div>
+                    <div>
+                        <span id="cotResumenIvaNombre">IVA</span>
+                        <strong id="cotResumenIva">0.00</strong>
+                    </div>
+                    <div>
+                        <span>TOTAL</span>
+                        <strong id="cotResumenTotal">0.00</strong>
+                    </div>
+                </div>
+            </div>
+
+            <div class="form-actions">
+                <button
+                    id="cancelarCotizacion"
+                    type="button"
+                    class="btn btn-secondary"
+                >
+                    Cancelar
+                </button>
+
+                <button
+                    type="button"
+                    id="btnActualizarEstatusCotizacion"
+                    class="btn btn-primary"
+                    style="display: none;"
+                >
+                    Actualizar estatus
+                </button>
+
+                <button
+                    type="submit"
+                    id="btnGuardarCotizacion"
+                    class="btn btn-primary"
+                >
+                    Guardar cotización
+                </button>
+
+                <button
+                    id="btnGuardarCotizacion"
+                    type="submit"
+                    class="btn btn-primary"
+                >
+                    Guardar cotización
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- ========================================================== -->
+<!-- MODAL IMPUESTOS COTIZADOR -->
+<!-- ========================================================== -->
+
+<div id="modalImpuestosCotizador" class="modal">
+    <div class="modal-content client-modal">
+        <div class="modal-header">
+            <div>
+                <h2>Impuestos del cotizador</h2>
+                <p id="impuestosCotClienteNombre">
+                    Configuración por tipo de producto.
+                </p>
+            </div>
+
+            <button
+                id="cerrarModalImpuestosCotizador"
+                class="modal-close"
+                type="button"
+            >
+                ×
+            </button>
+        </div>
+
+        <form id="formImpuestosCotizador">
+            <input type="hidden" id="impuestosCotClienteId">
+
+            <div class="form-section">
+                <div class="form-section-title">
+                    <h3>Reglas por tipo</h3>
+                    <p>
+                        El IVA general continúa administrándose en los datos del cliente.
+                    </p>
+                </div>
+
+                <div class="tax-config-grid">
+                    <div class="tax-config-row">
+                        <strong>Hardware</strong>
+                        <input id="taxHardwareNombre" type="text" placeholder="Nombre impuesto">
+                        <input id="taxHardwarePct" type="number" min="0" max="100" step="0.01" value="0">
+                        <span>%</span>
+                    </div>
+
+                    <div class="tax-config-row">
+                        <strong>Software</strong>
+                        <input id="taxSoftwareNombre" type="text" placeholder="Nombre impuesto">
+                        <input id="taxSoftwarePct" type="number" min="0" max="100" step="0.01" value="0">
+                        <span>%</span>
+                    </div>
+
+                    <div class="tax-config-row">
+                        <strong>Servicios</strong>
+                        <input id="taxServiciosNombre" type="text" placeholder="Nombre impuesto">
+                        <input id="taxServiciosPct" type="number" min="0" max="100" step="0.01" value="0">
+                        <span>%</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="form-actions">
+                <button
+                    id="cancelarImpuestosCotizador"
+                    type="button"
+                    class="btn btn-secondary"
+                >
+                    Cancelar
+                </button>
+
+                <button
+                    id="btnGuardarImpuestosCotizador"
+                    type="submit"
+                    class="btn btn-primary"
+                >
+                    Guardar impuestos
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- ========================================================== -->
+<!-- MODAL PURCHASE ORDER -->
+<!-- ========================================================== -->
+
+<div
+    id="modal"
+    class="modal"
+>
+
+    <div class="modal-content">
+
+        <!-- ================================================== -->
+        <!-- HEADER MODAL -->
+        <!-- ================================================== -->
+
+        <div class="modal-header">
+
+            <div>
+
+                <h2 id="modalTitulo">
+                    Nueva Purchase Order
+                </h2>
+
+                <p id="modalDescripcion">
+                    Ingrese la información de la orden de compra.
+                </p>
+
+            </div>
+
+
+            <button
+                id="cerrarModal"
+                class="modal-close"
+                type="button"
+            >
+                ×
+            </button>
+
+        </div>
+
+
+        <form
+            id="formPO"
+            enctype="multipart/form-data"
+        >
+
+            <input
+                type="hidden"
+                id="poId"
+            >
+
+
+            <!-- ============================================== -->
+            <!-- INFORMACIÓN GENERAL -->
+            <!-- ============================================== -->
+
+            <div class="form-section">
+
+                <div class="form-section-title">
+
+                    <h3>
+                        Información general
+                    </h3>
+
+                    <p>
+                        Identificación y datos principales
+                        de la Purchase Order.
+                    </p>
+
+                </div>
+
+
+                <div class="form-grid">
+
+
+                    <!-- CLIENTE -->
+
+                    <div class="form-group">
+
+                        <label for="cliente_id">
+
+                            Cliente
+
+                            <span class="required">
+                                *
+                            </span>
+
+                        </label>
+
+
+                        <select
+                            name="cliente_id"
+                            id="cliente_id"
+                            required
+                        >
+
+                            <option value="">
+                                Seleccione cliente...
+                            </option>
+
+                        </select>
+
+                    </div>
+
+
+                    <!-- PO CLIENTE -->
+
+                    <div class="form-group">
+
+                        <label for="po_cliente">
+
+                            Número PO Cliente
+
+                            <span class="required">
+                                *
+                            </span>
+
+                        </label>
+
+
+                        <input
+                            type="text"
+                            name="po_cliente"
+                            id="po_cliente"
+                            placeholder="Ej. PO-4500123456"
+                            required
+                        >
+
+                    </div>
+
+
+                    <!-- GPMID -->
+
+                    <div class="form-group">
+
+                        <label for="gpmid">
+
+                            GPMID
+
+                            <span class="required">
+                                *
+                            </span>
+
+                        </label>
+
+
+                        <input
+                            type="text"
+                            name="gpmid"
+                            id="gpmid"
+                            placeholder="Ej. GPM-123456"
+                            required
+                        >
+
+                    </div>
+
+
+                    <!-- FECHA -->
+
+                    <div class="form-group">
+
+                        <label for="fecha">
+
+                            Fecha
+
+                            <span class="required">
+                                *
+                            </span>
+
+                        </label>
+
+
+                        <input
+                            type="date"
+                            name="fecha"
+                            id="fecha"
+                            required
+                        >
+
+                    </div>
+
+
+                    <!-- ====================================== -->
+                    <!-- ASUNTO -->
+                    <!-- ====================================== -->
+
+                    <div class="form-group form-group-full">
+
+                        <label for="asunto">
+                            Asunto de la PO
+                        </label>
+
+                        <input
+                            type="text"
+                            name="asunto"
+                            id="asunto"
+                            placeholder="Ej. Renovación soporte Juniper 2026"
+                        >
+
+                    </div>
+
+
+                    <!-- FABRICANTE -->
+
+                    <div class="form-group">
+
+                        <label for="fabricante">
+                            Fabricante
+                        </label>
+
+
+                        <input
+                            type="text"
+                            name="fabricante"
+                            id="fabricante"
+                            placeholder="Ej. Juniper"
+                        >
+
+                    </div>
+
+
+                    <!-- PROJECT MANAGER -->
+
+                    <div class="form-group">
+
+                        <label for="pm">
+                            Project Manager
+                        </label>
+
+
+                        <input
+                            type="text"
+                            name="pm"
+                            id="pm"
+                            placeholder="Nombre del PM"
+                        >
+
+                    </div>
+
+
+                    <!-- ESTATUS -->
+
+                    <div class="form-group">
+
+                        <label for="estatus">
+                            Estatus
+                        </label>
+
+
+                        <select
+                            name="estatus"
+                            id="estatus"
+                        >
+
+                            <option value="Recibida">
+                                Recibida
+                            </option>
+
+                            <option value="En proceso">
+                                En proceso
+                            </option>
+
+                            <option value="Completada">
+                                Completada
+                            </option>
+
+                            <option value="Cancelada">
+                                Cancelada
+                            </option>
+
+                        </select>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+
+            <!-- ============================================== -->
+            <!-- CONFIGURACIÓN DEL CLIENTE -->
+            <!-- ============================================== -->
+
+            <div class="form-section">
+
+                <div class="form-section-title">
+
+                    <h3>
+                        Configuración del cliente
+                    </h3>
+
+                    <p>
+                        Estos valores se cargan automáticamente
+                        desde el cliente seleccionado.
+                    </p>
+
+                </div>
+
+
+                <div class="client-financial-info">
+
+                    <div>
+
+                        <span>
+                            Moneda
+                        </span>
+
+                        <strong id="clienteMoneda">
+                            —
+                        </strong>
+
+                    </div>
+
+
+                    <div>
+
+                        <span>
+                            Impuesto
+                        </span>
+
+                        <strong id="clienteImpuesto">
+                            —
+                        </strong>
+
+                    </div>
+
+
+                    <div>
+
+                        <span>
+                            Tasa
+                        </span>
+
+                        <strong id="clienteImpuestoPorcentaje">
+                            0.00%
+                        </strong>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+
+            <!-- ============================================== -->
+            <!-- INFORMACIÓN FINANCIERA -->
+            <!-- ============================================== -->
+
+            <div class="form-section">
+
+                <div class="form-section-title">
+
+                    <h3>
+                        Información financiera
+                    </h3>
+
+                    <p>
+                        Costo, GP, impuesto y total se calculan
+                        automáticamente.
+                    </p>
+
+                </div>
+
+
+                <div class="form-grid financial-grid">
+
+
+                    <!-- VALOR PO -->
+
+                    <div class="form-group">
+
+                        <label for="valor_po">
+
+                            Valor PO
+
+                            <span class="required">
+                                *
+                            </span>
+
+                        </label>
+
+
+                        <input
+                            type="number"
+                            name="valor_po"
+                            id="valor_po"
+                            min="0"
+                            step="0.01"
+                            placeholder="0.00"
+                            required
+                        >
+
+                    </div>
+
+
+                    <!-- GP -->
+
+                    <div class="form-group">
+
+                        <label for="gp_porcentaje">
+
+                            GP %
+
+                            <span class="required">
+                                *
+                            </span>
+
+                        </label>
+
+
+                        <div class="input-suffix">
+
+                            <input
+                                type="number"
+                                name="gp_porcentaje"
+                                id="gp_porcentaje"
+                                min="0"
+                                max="100"
+                                step="0.01"
+                                value="0"
+                                required
+                            >
+
+                            <span>
+                                %
+                            </span>
+
+                        </div>
+
+                    </div>
+
+
+                    <!-- COSTO -->
+
+                    <div class="form-group calculated-field">
+
+                        <label for="costo_calculado">
+                            Costo
+                        </label>
+
+
+                        <input
+                            type="text"
+                            id="costo_calculado"
+                            value="0.00"
+                            readonly
+                        >
+
+                    </div>
+
+
+                    <!-- GROSS PROFIT -->
+
+                    <div class="form-group calculated-field">
+
+                        <label for="gp_valor_calculado">
+                            Gross Profit
+                        </label>
+
+
+                        <input
+                            type="text"
+                            id="gp_valor_calculado"
+                            value="0.00"
+                            readonly
+                        >
+
+                    </div>
+
+
+                    <!-- IMPUESTO -->
+
+                    <div class="form-group calculated-field">
+
+                        <label for="impuesto_calculado">
+                            Impuesto
+                        </label>
+
+
+                        <input
+                            type="text"
+                            id="impuesto_calculado"
+                            value="0.00"
+                            readonly
+                        >
+
+                    </div>
+
+
+                    <!-- TOTAL -->
+
+                    <div class="form-group calculated-field">
+
+                        <label for="total_calculado">
+                            Total con impuesto
+                        </label>
+
+
+                        <input
+                            type="text"
+                            id="total_calculado"
+                            value="0.00"
+                            readonly
+                        >
+
+                    </div>
+
+                </div>
+
+
+                <!-- ========================================== -->
+                <!-- RESUMEN FINANCIERO -->
+                <!-- ========================================== -->
+
+                <div class="financial-summary">
+
+                    <div>
+
+                        <span>
+                            Venta
+                        </span>
+
+                        <strong id="resumenVenta">
+                            0.00
+                        </strong>
+
+                    </div>
+
+
+                    <div>
+
+                        <span>
+                            Costo
+                        </span>
+
+                        <strong id="resumenCosto">
+                            0.00
+                        </strong>
+
+                    </div>
+
+
+                    <div>
+
+                        <span>
+                            Gross Profit
+                        </span>
+
+                        <strong id="resumenGP">
+                            0.00
+                        </strong>
+
+                    </div>
+
+
+                    <div>
+
+                        <span>
+                            GP %
+                        </span>
+
+                        <strong id="resumenGPPercent">
+                            0.00%
+                        </strong>
+
+                    </div>
+
+
+                    <div>
+
+                        <span id="resumenImpuestoNombre">
+                            Impuesto
+                        </span>
+
+                        <strong id="resumenImpuesto">
+                            0.00
+                        </strong>
+
+                    </div>
+
+
+                    <div>
+
+                        <span>
+                            Total
+                        </span>
+
+                        <strong id="resumenTotal">
+                            0.00
+                        </strong>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+
+            <!-- ============================================== -->
+            <!-- DOCUMENTO -->
+            <!-- ============================================== -->
+
+            <div class="form-section">
+
+                <div class="form-section-title">
+
+                    <h3>
+                        Documento
+                    </h3>
+
+                    <p>
+                        Archivo original de la Purchase Order.
+                    </p>
+
+                </div>
+
+
+                <div
+                    id="contenedorArchivoActual"
+                    class="current-file"
+                    style="display:none;"
+                >
+
+                    <div>
+
+                        <span class="current-file-label">
+                            Archivo actual
+                        </span>
+
+                        <div id="archivoActual">
+                        </div>
+
+                    </div>
+
+                </div>
+
+
+                <div class="form-group file-group">
+
+                    <label for="archivo">
+                        Seleccionar archivo
+                    </label>
+
+
+                    <input
+                        type="file"
+                        name="archivo"
+                        id="archivo"
+                    >
+
+
+                    <small>
+                        Durante una edición, deje este campo
+                        vacío para conservar el documento actual.
+                    </small>
+
+                </div>
+
+            </div>
+
+
+            <!-- ============================================== -->
+            <!-- BOTONES -->
+            <!-- ============================================== -->
+
+            <div class="form-actions">
+
+                <button
+                    type="button"
+                    id="cancelar"
+                    class="btn btn-secondary"
+                >
+                    Cancelar
+                </button>
+
+
+                <button
+                    type="submit"
+                    id="btnGuardar"
+                    class="btn btn-primary"
+                >
+                    Guardar
+                </button>
+
+            </div>
+
+        </form>
+
+    </div>
+
+</div>
+
+
+<!-- ========================================================== -->
+<!-- MODAL CLIENTE -->
+<!-- ========================================================== -->
+
+<div
+    id="modalCliente"
+    class="modal"
+>
+
+    <div class="modal-content client-modal">
+
+        <div class="modal-header">
+
+            <div>
+
+                <h2 id="modalClienteTitulo">
+                    Nuevo cliente
+                </h2>
+
+                <p>
+                    Información comercial y configuración
+                    financiera del cliente.
+                </p>
+
+            </div>
+
+
+            <button
+                id="cerrarModalCliente"
+                class="modal-close"
+                type="button"
+            >
+                ×
+            </button>
+
+        </div>
+
+
+        <form id="formCliente">
+
+            <input
+                type="hidden"
+                id="clienteEditId"
+            >
+
+
+            <!-- ============================================== -->
+            <!-- INFORMACIÓN DEL CLIENTE -->
+            <!-- ============================================== -->
+
+            <div class="form-section">
+
+                <div class="form-section-title">
+
+                    <h3>
+                        Información del cliente
+                    </h3>
+
+                </div>
+
+
+                <div class="form-grid">
+
+
+                    <!-- NOMBRE -->
+
+                    <div class="form-group">
+
+                        <label for="clienteNombre">
+
+                            Nombre
+
+                            <span class="required">
+                                *
+                            </span>
+
+                        </label>
+
+
+                        <input
+                            type="text"
+                            name="nombre"
+                            id="clienteNombre"
+                            placeholder="Ej. Celsia"
+                            required
+                        >
+
+                    </div>
+
+
+                    <!-- RAZÓN SOCIAL -->
+
+                    <div class="form-group">
+
+                        <label for="clienteRazonSocial">
+                            Razón social
+                        </label>
+
+
+                        <input
+                            type="text"
+                            name="razon_social"
+                            id="clienteRazonSocial"
+                            placeholder="Razón social"
+                        >
+
+                    </div>
+
+
+                    <!-- IDENTIFICACIÓN -->
+
+                    <div class="form-group">
+
+                        <label for="clienteIdentificacion">
+                            Identificación fiscal / NIT
+                        </label>
+
+
+                        <input
+                            type="text"
+                            name="identificacion_fiscal"
+                            id="clienteIdentificacion"
+                            placeholder="NIT / RUC / Tax ID"
+                        >
+
+                    </div>
+
+
+                    <!-- PAÍS -->
+
+                    <div class="form-group">
+
+                        <label for="clientePais">
+                            País
+                        </label>
+
+
+                        <input
+                            type="text"
+                            name="pais"
+                            id="clientePais"
+                            placeholder="Ej. Colombia"
+                        >
+
+                    </div>
+
+                </div>
+
+            </div>
+
+
+            <!-- ============================================== -->
+            <!-- CONFIGURACIÓN FINANCIERA CLIENTE -->
+            <!-- ============================================== -->
+
+            <div class="form-section">
+
+                <div class="form-section-title">
+
+                    <h3>
+                        Configuración financiera
+                    </h3>
+
+                    <p>
+                        Valores utilizados automáticamente
+                        al crear una Purchase Order.
+                    </p>
+
+                </div>
+
+
+                <div class="form-grid">
+
+
+                    <!-- MONEDA -->
+
+                    <div class="form-group">
+
+                        <label for="clienteMonedaForm">
+                            Moneda
+                        </label>
+
+
+                        <select
+                            name="moneda"
+                            id="clienteMonedaForm"
+                        >
+
+                            <option value="USD">
+                                USD
+                            </option>
+
+                            <option value="COP">
+                                COP
+                            </option>
+
+                            <option value="EUR">
+                                EUR
+                            </option>
+
+                        </select>
+
+                    </div>
+
+
+                    <!-- TIPO IMPUESTO -->
+
+                    <div class="form-group">
+
+                        <label for="clienteImpuestoNombre">
+                            Tipo de impuesto
+                        </label>
+
+
+                        <input
+                            type="text"
+                            name="impuesto_nombre"
+                            id="clienteImpuestoNombre"
+                            value="IVA"
+                            placeholder="IVA / IGV / VAT"
+                        >
+
+                    </div>
+
+
+                    <!-- PORCENTAJE -->
+
+                    <div class="form-group">
+
+                        <label for="clienteImpuestoValor">
+                            Impuesto %
+                        </label>
+
+
+                        <div class="input-suffix">
+
+                            <input
+                                type="number"
+                                name="impuesto_porcentaje"
+                                id="clienteImpuestoValor"
+                                min="0"
+                                max="100"
+                                step="0.01"
+                                value="0"
+                            >
+
+                            <span>
+                                %
+                            </span>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+
+            <!-- ============================================== -->
+            <!-- BOTONES CLIENTE -->
+            <!-- ============================================== -->
+
+            <div class="form-actions">
+
+                <button
+                    type="button"
+                    id="cancelarCliente"
+                    class="btn btn-secondary"
+                >
+                    Cancelar
+                </button>
+
+
+                <button
+                    type="submit"
+                    id="btnGuardarCliente"
+                    class="btn btn-primary"
+                >
+                    Guardar cliente
+                </button>
+
+            </div>
+
+        </form>
+
+    </div>
+
+</div>
+
+
+<!-- ========================================================== -->
+<!-- MODAL ELIMINAR PO -->
+<!-- ========================================================== -->
+
+<div
+    id="modalEliminar"
+    class="modal"
+>
+
+    <div class="modal-content modal-small">
+
+        <div class="modal-header">
+
+            <div>
+
+                <h2>
+                    Eliminar Purchase Order
+                </h2>
+
+                <p>
+                    Confirme la operación.
+                </p>
+
+            </div>
+
+
+            <button
+                id="cerrarEliminar"
+                class="modal-close"
+                type="button"
+            >
+                ×
+            </button>
+
+        </div>
+
+
+        <div class="delete-message">
+
+            <p>
+                ¿Está seguro de que desea eliminar esta PO?
+            </p>
+
+
+            <strong id="poEliminarDescripcion">
+            </strong>
+
+
+            <p class="delete-warning">
+                El archivo físico permanecerá almacenado
+                en el servidor.
+            </p>
+
+        </div>
+
+
+        <div class="form-actions">
+
+            <button
+                id="cancelarEliminar"
+                type="button"
+                class="btn btn-secondary"
+            >
+                Cancelar
+            </button>
+
+
+            <button
+                id="confirmarEliminar"
+                type="button"
+                class="btn btn-danger"
+            >
+                Eliminar
+            </button>
+
+        </div>
+
+    </div>
+
+</div>
+
+
+<!-- ========================================================== -->
+<!-- NOTIFICACIONES -->
+<!-- ========================================================== -->
+
+<div
+    id="notification"
+    class="notification"
+>
+</div>
+
+
+<!-- ========================================================== -->
+<!-- JAVASCRIPT -->
+<!-- ========================================================== -->
+
+<script src="/app.js"></script>
+
+</body>
+
+</html>

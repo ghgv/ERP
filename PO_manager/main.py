@@ -1,0 +1,4933 @@
+from fastapi import (
+    FastAPI,
+    Form,
+    File,
+    UploadFile,
+    HTTPException,
+)
+
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from fastapi.responses import StreamingResponse
+
+from openpyxl import Workbook
+from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+from openpyxl.chart import BarChart, LineChart, PieChart, Reference
+
+from io import BytesIO
+from collections import defaultdict
+
+from pathlib import Path
+from datetime import datetime
+
+import sqlite3
+import shutil
+import uuid
+
+
+# ============================================================
+# CONFIGURACIÓN
+# ============================================================
+
+BASE_DIR = Path(__file__).resolve().parent
+
+DB_PATH = BASE_DIR / "po.db"
+
+UPLOAD_DIR = BASE_DIR / "uploads"
+
+STATIC_DIR = BASE_DIR / "static"
+
+
+UPLOAD_DIR.mkdir(
+    parents=True,
+    exist_ok=True
+)
+
+
+app = FastAPI(
+    title="Purchase Order Manager",
+    version="3.0",
+)
+
+
+# ============================================================
+# DATABASE
+# ============================================================
+
+def get_db():
+
+    conn = sqlite3.connect(
+        DB_PATH
+    )
+
+    conn.row_factory = sqlite3.Row
+
+    conn.execute(
+        "PRAGMA foreign_keys = ON"
+    )
+
+    return conn
+
+
+# ============================================================
+# VERIFICAR SI EXISTE UNA TABLA
+# ============================================================
+
+def tabla_existe(
+    conn,
+    tabla
+):
+
+    row = conn.execute(
+        """
+        SELECT name
+        FROM sqlite_master
+        WHERE type = 'table'
+          AND name = ?
+        """,
+        (tabla,)
+    ).fetchone()
+
+    return row is not None
+
+
+# ============================================================
+# VERIFICAR SI EXISTE UNA COLUMNA
+# ============================================================
+
+def columna_existe(
+    conn,
+    tabla,
+    columna
+):
+
+    columnas = conn.execute(
+        f"""
+        PRAGMA table_info({tabla})
+        """
+    ).fetchall()
+
+    return any(
+        row["name"] == columna
+        for row in columnas
+    )
+
+
+# ============================================================
+# AGREGAR COLUMNA SIN DESTRUIR DATOS
+# ============================================================
+
+def agregar_columna_si_falta(
+    conn,
+    tabla,
+    columna,
+    definicion
+):
+
+    if columna_existe(
+        conn,
+        tabla,
+        columna
+    ):
+
+        return False
+
+
+    conn.execute(
+        f"""
+        ALTER TABLE {tabla}
+        ADD COLUMN {columna} {definicion}
+        """
+    )
+
+
+    print(
+        f"[DB] Columna agregada: "
+        f"{tabla}.{columna}"
+    )
+
+    return True
+
+
+# ============================================================
+# INICIALIZAR / MIGRAR DATABASE
+# ============================================================
+
+def init_db():
+
+    conn = get_db()
+
+    try:
+
+        # ====================================================
+        # CLIENTES
+        #
+        # CREATE TABLE IF NOT EXISTS:
+        # si la tabla existe NO se toca.
+        # ====================================================
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS clients (
+
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+                nombre TEXT NOT NULL,
+
+                razon_social TEXT,
+
+                identificacion_fiscal TEXT,
+
+                pais TEXT,
+
+                impuesto_nombre TEXT
+                    NOT NULL DEFAULT 'IVA',
+
+                impuesto_porcentaje REAL
+                    NOT NULL DEFAULT 0,
+
+                moneda TEXT
+                    NOT NULL DEFAULT 'USD',
+
+                activo INTEGER
+                    NOT NULL DEFAULT 1,
+
+                fecha_creacion TEXT NOT NULL,
+
+                fecha_actualizacion TEXT NOT NULL
+            )
+            """
+        )
+
+
+        # ====================================================
+        # PURCHASE ORDERS
+        #
+        # Esta definición se usa solamente si purchase_orders
+        # todavía NO existe.
+        #
+        # Si ya existe, SQLite no la recrea.
+        # ====================================================
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS purchase_orders (
+
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+                cliente TEXT NOT NULL,
+
+                cliente_id INTEGER,
+
+                gpmid TEXT NOT NULL,
+
+                po_cliente TEXT,
+
+                asunto TEXT,
+
+                valor_po REAL
+                    NOT NULL DEFAULT 0,
+
+                gp_porcentaje REAL
+                    NOT NULL DEFAULT 0,
+
+                moneda TEXT
+                    NOT NULL DEFAULT 'USD',
+
+                fecha TEXT,
+
+                fabricante TEXT,
+
+                pm TEXT,
+
+                estatus TEXT
+                    NOT NULL DEFAULT 'Recibida',
+
+                impuesto_nombre TEXT,
+
+                impuesto_porcentaje REAL
+                    NOT NULL DEFAULT 0,
+
+                nombre_archivo TEXT,
+
+                ruta_archivo TEXT,
+
+                fecha_creacion TEXT NOT NULL,
+
+                fecha_actualizacion TEXT NOT NULL,
+
+                FOREIGN KEY(cliente_id)
+                    REFERENCES clients(id)
+            )
+            """
+        )
+
+
+        # ====================================================
+        # MIGRACIÓN SEGURA DE CLIENTS
+        #
+        # Solo agrega columnas faltantes.
+        # NO borra.
+        # NO renombra.
+        # NO modifica registros.
+        # ====================================================
+
+        columnas_clients = {
+
+            "razon_social":
+                "TEXT",
+
+            "identificacion_fiscal":
+                "TEXT",
+
+            "pais":
+                "TEXT",
+
+            "impuesto_nombre":
+                "TEXT DEFAULT 'IVA'",
+
+            "impuesto_porcentaje":
+                "REAL DEFAULT 0",
+
+            "moneda":
+                "TEXT DEFAULT 'USD'",
+
+            "activo":
+                "INTEGER DEFAULT 1",
+
+            "fecha_creacion":
+                "TEXT",
+
+            "fecha_actualizacion":
+                "TEXT",
+        }
+
+
+        for (
+            columna,
+            definicion
+        ) in columnas_clients.items():
+
+            agregar_columna_si_falta(
+                conn,
+                "clients",
+                columna,
+                definicion
+            )
+
+
+        # ====================================================
+        # MIGRACIÓN SEGURA DE PURCHASE ORDERS
+        # ====================================================
+
+        columnas_purchase_orders = {
+
+            # Relación con cliente
+            "cliente_id":
+                "INTEGER",
+
+            # Número de PO entregado por el cliente
+            "po_cliente":
+                "TEXT",
+
+            # Descripción / asunto
+            "asunto":
+                "TEXT",
+
+            # GP
+            "gp_porcentaje":
+                "REAL DEFAULT 0",
+
+            # Moneda
+            "moneda":
+                "TEXT DEFAULT 'USD'",
+
+            # Impuesto histórico de la PO
+            "impuesto_nombre":
+                "TEXT",
+
+            "impuesto_porcentaje":
+                "REAL DEFAULT 0",
+
+            # Archivo
+            "nombre_archivo":
+                "TEXT",
+
+            "ruta_archivo":
+                "TEXT",
+
+            # Auditoría
+            "fecha_creacion":
+                "TEXT",
+
+            "fecha_actualizacion":
+                "TEXT",
+        }
+
+
+        for (
+            columna,
+            definicion
+        ) in columnas_purchase_orders.items():
+
+            agregar_columna_si_falta(
+                conn,
+                "purchase_orders",
+                columna,
+                definicion
+            )
+
+
+        # ====================================================
+        # COMPLETAR VALORES NULOS DE COLUMNAS NUEVAS
+        #
+        # No modifica datos comerciales anteriores.
+        # Solamente da defaults donde una columna nueva quedó
+        # NULL después del ALTER TABLE.
+        # ====================================================
+
+        conn.execute(
+            """
+            UPDATE purchase_orders
+            SET gp_porcentaje = 0
+            WHERE gp_porcentaje IS NULL
+            """
+        )
+
+
+        conn.execute(
+            """
+            UPDATE purchase_orders
+            SET impuesto_porcentaje = 0
+            WHERE impuesto_porcentaje IS NULL
+            """
+        )
+
+
+        conn.execute(
+            """
+            UPDATE purchase_orders
+            SET moneda = 'USD'
+            WHERE moneda IS NULL
+               OR trim(moneda) = ''
+            """
+        )
+
+
+        conn.execute(
+            """
+            UPDATE clients
+            SET impuesto_nombre = 'IVA'
+            WHERE impuesto_nombre IS NULL
+               OR trim(impuesto_nombre) = ''
+            """
+        )
+
+
+        conn.execute(
+            """
+            UPDATE clients
+            SET impuesto_porcentaje = 0
+            WHERE impuesto_porcentaje IS NULL
+            """
+        )
+
+
+        conn.execute(
+            """
+            UPDATE clients
+            SET moneda = 'USD'
+            WHERE moneda IS NULL
+               OR trim(moneda) = ''
+            """
+        )
+
+
+        conn.execute(
+            """
+            UPDATE clients
+            SET activo = 1
+            WHERE activo IS NULL
+            """
+        )
+
+
+        conn.commit()
+
+        print(
+            "[DB] Base de datos verificada correctamente."
+        )
+
+
+    except Exception:
+
+        conn.rollback()
+
+        raise
+
+
+    finally:
+
+        conn.close()
+
+
+# ============================================================
+# INICIALIZAR DB
+# ============================================================
+
+init_db()
+
+
+# ============================================================
+# UTILIDADES
+# ============================================================
+
+def ahora():
+
+    return datetime.now().isoformat(
+        timespec="seconds"
+    )
+
+
+# ============================================================
+# OBTENER CLIENTE
+# ============================================================
+
+def obtener_cliente(
+    cliente_id: int
+):
+
+    conn = get_db()
+
+    try:
+
+        cliente = conn.execute(
+            """
+            SELECT *
+            FROM clients
+            WHERE id = ?
+            """,
+            (cliente_id,)
+        ).fetchone()
+
+
+    finally:
+
+        conn.close()
+
+
+    if not cliente:
+
+        raise HTTPException(
+            status_code=404,
+            detail="Cliente no encontrado"
+        )
+
+
+    return dict(cliente)
+
+
+# ============================================================
+# OBTENER PO
+# ============================================================
+
+def obtener_po(
+    po_id: int
+):
+
+    conn = get_db()
+
+    try:
+
+        po = conn.execute(
+            """
+            SELECT *
+            FROM purchase_orders
+            WHERE id = ?
+            """,
+            (po_id,)
+        ).fetchone()
+
+
+    finally:
+
+        conn.close()
+
+
+    if not po:
+
+        raise HTTPException(
+            status_code=404,
+            detail="Purchase Order no encontrada"
+        )
+
+
+    return dict(po)
+
+
+# ============================================================
+# GUARDAR ARCHIVO EN DISCO
+# ============================================================
+
+def guardar_archivo(
+    archivo: UploadFile,
+    gpmid: str
+):
+
+    if (
+        not archivo
+        or
+        not archivo.filename
+    ):
+
+        return None, None
+
+
+    # --------------------------------------------------------
+    # Directorio por año
+    # --------------------------------------------------------
+
+    year = datetime.now().strftime(
+        "%Y"
+    )
+
+
+    # --------------------------------------------------------
+    # Limpiar GPMID para usarlo como directorio
+    # --------------------------------------------------------
+
+    gpmid_seguro = "".join(
+
+        caracter
+        if (
+            caracter.isalnum()
+            or
+            caracter in "-_"
+        )
+        else "_"
+
+        for caracter in gpmid
+    )
+
+
+    if not gpmid_seguro:
+
+        gpmid_seguro = "sin_gpmid"
+
+
+    directorio = (
+        UPLOAD_DIR
+        / year
+        / gpmid_seguro
+    )
+
+
+    directorio.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+
+    # --------------------------------------------------------
+    # Evitar rutas enviadas desde el navegador
+    # --------------------------------------------------------
+
+    nombre_original = Path(
+        archivo.filename
+    ).name
+
+
+    destino = (
+        directorio
+        / nombre_original
+    )
+
+
+    # --------------------------------------------------------
+    # No sobrescribir archivo existente
+    # --------------------------------------------------------
+
+    if destino.exists():
+
+        identificador = (
+            uuid.uuid4()
+            .hex[:8]
+        )
+
+
+        destino = directorio / (
+
+            f"{destino.stem}_"
+            f"{identificador}"
+            f"{destino.suffix}"
+        )
+
+
+    # --------------------------------------------------------
+    # Copiar al disco
+    # --------------------------------------------------------
+
+    with destino.open(
+        "wb"
+    ) as buffer:
+
+        shutil.copyfileobj(
+            archivo.file,
+            buffer
+        )
+
+
+    return (
+        destino.name,
+        str(destino)
+    )
+
+
+# ============================================================
+# ============================================================
+# CLIENTES
+# ============================================================
+# ============================================================
+
+
+# ============================================================
+# LISTAR CLIENTES
+# ============================================================
+
+@app.get("/api/clients")
+def listar_clientes():
+
+    conn = get_db()
+
+    try:
+
+        rows = conn.execute(
+            """
+            SELECT *
+            FROM clients
+
+            WHERE
+                activo = 1
+                OR activo IS NULL
+
+            ORDER BY
+                nombre COLLATE NOCASE
+            """
+        ).fetchall()
+
+
+    finally:
+
+        conn.close()
+
+
+    return [
+        dict(row)
+        for row in rows
+    ]
+
+
+# ============================================================
+# OBTENER CLIENTE
+# ============================================================
+
+@app.get("/api/clients/{cliente_id}")
+def obtener_cliente_api(
+    cliente_id: int
+):
+
+    return obtener_cliente(
+        cliente_id
+    )
+
+
+# ============================================================
+# CREAR CLIENTE
+# ============================================================
+
+@app.post("/api/clients")
+def crear_cliente(
+
+    nombre: str = Form(...),
+
+    razon_social: str = Form(""),
+
+    identificacion_fiscal: str = Form(""),
+
+    pais: str = Form(""),
+
+    impuesto_nombre: str = Form("IVA"),
+
+    impuesto_porcentaje: float = Form(0),
+
+    moneda: str = Form("USD"),
+):
+
+    nombre = nombre.strip()
+
+
+    if not nombre:
+
+        raise HTTPException(
+            status_code=400,
+            detail="El nombre del cliente es obligatorio"
+        )
+
+
+    if (
+        impuesto_porcentaje < 0
+        or
+        impuesto_porcentaje > 100
+    ):
+
+        raise HTTPException(
+            status_code=400,
+            detail="El impuesto debe estar entre 0 y 100"
+        )
+
+
+    fecha_sistema = ahora()
+
+
+    conn = get_db()
+
+
+    try:
+
+        # ----------------------------------------------------
+        # Evitar duplicado activo
+        # ----------------------------------------------------
+
+        existente = conn.execute(
+            """
+            SELECT id
+            FROM clients
+
+            WHERE
+                lower(trim(nombre))
+                =
+                lower(trim(?))
+
+            AND (
+                activo = 1
+                OR activo IS NULL
+            )
+            """,
+            (nombre,)
+        ).fetchone()
+
+
+        if existente:
+
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "Ya existe un cliente "
+                    "con ese nombre"
+                )
+            )
+
+
+        cursor = conn.execute(
+            """
+            INSERT INTO clients (
+
+                nombre,
+
+                razon_social,
+
+                identificacion_fiscal,
+
+                pais,
+
+                impuesto_nombre,
+
+                impuesto_porcentaje,
+
+                moneda,
+
+                activo,
+
+                fecha_creacion,
+
+                fecha_actualizacion
+
+            )
+
+            VALUES (
+                ?, ?, ?, ?, ?, ?,
+                ?, 1, ?, ?
+            )
+            """,
+            (
+                nombre,
+
+                razon_social.strip(),
+
+                identificacion_fiscal.strip(),
+
+                pais.strip(),
+
+                impuesto_nombre.strip()
+                or "IVA",
+
+                impuesto_porcentaje,
+
+                moneda.strip()
+                or "USD",
+
+                fecha_sistema,
+
+                fecha_sistema,
+            )
+        )
+
+
+        cliente_id = cursor.lastrowid
+
+
+        conn.commit()
+
+
+    except HTTPException:
+
+        conn.rollback()
+
+        raise
+
+
+    except Exception:
+
+        conn.rollback()
+
+        raise
+
+
+    finally:
+
+        conn.close()
+
+
+    return {
+
+        "ok": True,
+
+        "id": cliente_id,
+    }
+
+
+# ============================================================
+# ACTUALIZAR CLIENTE
+# ============================================================
+
+@app.put("/api/clients/{cliente_id}")
+def actualizar_cliente(
+
+    cliente_id: int,
+
+    nombre: str = Form(...),
+
+    razon_social: str = Form(""),
+
+    identificacion_fiscal: str = Form(""),
+
+    pais: str = Form(""),
+
+    impuesto_nombre: str = Form("IVA"),
+
+    impuesto_porcentaje: float = Form(0),
+
+    moneda: str = Form("USD"),
+):
+
+    # Comprobar que existe
+    obtener_cliente(
+        cliente_id
+    )
+
+
+    nombre = nombre.strip()
+
+
+    if not nombre:
+
+        raise HTTPException(
+            status_code=400,
+            detail="El nombre del cliente es obligatorio"
+        )
+
+
+    if (
+        impuesto_porcentaje < 0
+        or
+        impuesto_porcentaje > 100
+    ):
+
+        raise HTTPException(
+            status_code=400,
+            detail="El impuesto debe estar entre 0 y 100"
+        )
+
+
+    conn = get_db()
+
+
+    try:
+
+        duplicado = conn.execute(
+            """
+            SELECT id
+            FROM clients
+
+            WHERE
+                lower(trim(nombre))
+                =
+                lower(trim(?))
+
+            AND id != ?
+
+            AND (
+                activo = 1
+                OR activo IS NULL
+            )
+            """,
+            (
+                nombre,
+                cliente_id,
+            )
+        ).fetchone()
+
+
+        if duplicado:
+
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "Ya existe otro cliente "
+                    "con ese nombre"
+                )
+            )
+
+
+        conn.execute(
+            """
+            UPDATE clients
+
+            SET
+                nombre = ?,
+
+                razon_social = ?,
+
+                identificacion_fiscal = ?,
+
+                pais = ?,
+
+                impuesto_nombre = ?,
+
+                impuesto_porcentaje = ?,
+
+                moneda = ?,
+
+                fecha_actualizacion = ?
+
+            WHERE id = ?
+            """,
+            (
+                nombre,
+
+                razon_social.strip(),
+
+                identificacion_fiscal.strip(),
+
+                pais.strip(),
+
+                impuesto_nombre.strip()
+                or "IVA",
+
+                impuesto_porcentaje,
+
+                moneda.strip()
+                or "USD",
+
+                ahora(),
+
+                cliente_id,
+            )
+        )
+
+
+        conn.commit()
+
+
+    except HTTPException:
+
+        conn.rollback()
+
+        raise
+
+
+    except Exception:
+
+        conn.rollback()
+
+        raise
+
+
+    finally:
+
+        conn.close()
+
+
+    return {
+        "ok": True
+    }
+
+
+# ============================================================
+# DESACTIVAR CLIENTE
+#
+# No DELETE físico.
+# Así preservamos historial.
+# ============================================================
+
+@app.delete("/api/clients/{cliente_id}")
+def eliminar_cliente(
+    cliente_id: int
+):
+
+    obtener_cliente(
+        cliente_id
+    )
+
+
+    conn = get_db()
+
+
+    try:
+
+        conn.execute(
+            """
+            UPDATE clients
+
+            SET
+                activo = 0,
+                fecha_actualizacion = ?
+
+            WHERE id = ?
+            """,
+            (
+                ahora(),
+                cliente_id,
+            )
+        )
+
+
+        conn.commit()
+
+
+    except Exception:
+
+        conn.rollback()
+
+        raise
+
+
+    finally:
+
+        conn.close()
+
+
+    return {
+        "ok": True
+    }
+
+
+# ============================================================
+# ============================================================
+# PURCHASE ORDERS
+# ============================================================
+# ============================================================
+
+
+# ============================================================
+# LISTAR PURCHASE ORDERS
+# ============================================================
+
+@app.get("/api/pos")
+def listar_pos():
+
+    conn = get_db()
+
+
+    try:
+
+        rows = conn.execute(
+            """
+            SELECT
+
+                po.*,
+
+                COALESCE(
+                    c.nombre,
+                    po.cliente
+                ) AS cliente_nombre
+
+            FROM purchase_orders po
+
+            LEFT JOIN clients c
+                ON c.id = po.cliente_id
+
+            ORDER BY
+
+                CASE
+                    WHEN po.fecha IS NULL
+                    THEN 1
+                    ELSE 0
+                END,
+
+                po.fecha DESC,
+
+                po.id DESC
+            """
+        ).fetchall()
+
+
+    finally:
+
+        conn.close()
+
+
+    resultado = []
+
+
+    for row in rows:
+
+        item = dict(row)
+
+
+        item["cliente"] = (
+            item.get(
+                "cliente_nombre"
+            )
+            or
+            item.get(
+                "cliente"
+            )
+            or
+            ""
+        )
+
+
+        item["tiene_archivo"] = bool(
+            item.get(
+                "ruta_archivo"
+            )
+        )
+
+
+        resultado.append(
+            item
+        )
+
+
+    return resultado
+
+
+# ============================================================
+# OBTENER PURCHASE ORDER
+# ============================================================
+
+@app.get("/api/pos/{po_id}")
+def obtener_po_api(
+    po_id: int
+):
+
+    po = obtener_po(
+        po_id
+    )
+
+
+    # --------------------------------------------------------
+    # Si existe relación con cliente,
+    # mostrar nombre actual del cliente.
+    # --------------------------------------------------------
+
+    if po.get(
+        "cliente_id"
+    ):
+
+        conn = get_db()
+
+        try:
+
+            cliente = conn.execute(
+                """
+                SELECT nombre
+                FROM clients
+                WHERE id = ?
+                """,
+                (
+                    po["cliente_id"],
+                )
+            ).fetchone()
+
+        finally:
+
+            conn.close()
+
+
+        if cliente:
+
+            po["cliente"] = (
+                cliente["nombre"]
+            )
+
+
+    po["tiene_archivo"] = bool(
+        po.get(
+            "ruta_archivo"
+        )
+    )
+
+
+    return po
+
+
+# ============================================================
+# CREAR PURCHASE ORDER
+# ============================================================
+
+@app.post("/api/pos")
+def crear_po(
+
+    cliente_id: int = Form(...),
+
+    po_cliente: str = Form(...),
+
+    gpmid: str = Form(...),
+
+    asunto: str = Form(""),
+
+    valor_po: float = Form(...),
+
+    gp_porcentaje: float = Form(...),
+
+    fecha: str = Form(...),
+
+    fabricante: str = Form(""),
+
+    pm: str = Form(""),
+
+    estatus: str = Form("Recibida"),
+
+    archivo: UploadFile | None = File(None),
+):
+
+    # --------------------------------------------------------
+    # CLIENTE
+    # --------------------------------------------------------
+
+    cliente = obtener_cliente(
+        cliente_id
+    )
+
+
+    # --------------------------------------------------------
+    # VALIDACIONES
+    # --------------------------------------------------------
+
+    po_cliente = (
+        po_cliente.strip()
+    )
+
+
+    gpmid = (
+        gpmid.strip()
+    )
+
+
+    asunto = (
+        asunto.strip()
+    )
+
+
+    if not po_cliente:
+
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "El número de PO del cliente "
+                "es obligatorio"
+            )
+        )
+
+
+    if not gpmid:
+
+        raise HTTPException(
+            status_code=400,
+            detail="El GPMID es obligatorio"
+        )
+
+
+    if valor_po < 0:
+
+        raise HTTPException(
+            status_code=400,
+            detail="El valor de la PO no puede ser negativo"
+        )
+
+
+    if (
+        gp_porcentaje < 0
+        or
+        gp_porcentaje > 100
+    ):
+
+        raise HTTPException(
+            status_code=400,
+            detail="GP debe estar entre 0 y 100"
+        )
+
+
+    # --------------------------------------------------------
+    # ARCHIVO
+    # --------------------------------------------------------
+
+    nombre_archivo = None
+
+    ruta_archivo = None
+
+
+    if (
+        archivo
+        and
+        archivo.filename
+    ):
+
+        (
+            nombre_archivo,
+            ruta_archivo
+        ) = guardar_archivo(
+            archivo,
+            gpmid
+        )
+
+
+    # --------------------------------------------------------
+    # SNAPSHOT FINANCIERO DEL CLIENTE
+    #
+    # Importante:
+    # la PO guarda moneda e impuesto actuales.
+    # Si luego cambia el cliente, la PO histórica
+    # conserva estos valores.
+    # --------------------------------------------------------
+
+    moneda = (
+        cliente.get("moneda")
+        or
+        "USD"
+    )
+
+
+    impuesto_nombre = (
+        cliente.get(
+            "impuesto_nombre"
+        )
+        or
+        "IVA"
+    )
+
+
+    impuesto_porcentaje = numero_seguro(
+        cliente.get(
+            "impuesto_porcentaje"
+        )
+    )
+
+
+    fecha_sistema = ahora()
+
+
+    conn = get_db()
+
+
+    try:
+
+        cursor = conn.execute(
+            """
+            INSERT INTO purchase_orders (
+
+                cliente,
+
+                cliente_id,
+
+                po_cliente,
+
+                gpmid,
+
+                asunto,
+
+                valor_po,
+
+                gp_porcentaje,
+
+                moneda,
+
+                fecha,
+
+                fabricante,
+
+                pm,
+
+                estatus,
+
+                impuesto_nombre,
+
+                impuesto_porcentaje,
+
+                nombre_archivo,
+
+                ruta_archivo,
+
+                fecha_creacion,
+
+                fecha_actualizacion
+
+            )
+
+            VALUES (
+
+                ?, ?, ?, ?, ?, ?,
+                ?, ?, ?, ?, ?, ?,
+                ?, ?, ?, ?, ?, ?
+
+            )
+            """,
+            (
+                cliente["nombre"],
+
+                cliente_id,
+
+                po_cliente,
+
+                gpmid,
+
+                asunto,
+
+                valor_po,
+
+                gp_porcentaje,
+
+                moneda,
+
+                fecha,
+
+                fabricante.strip(),
+
+                pm.strip(),
+
+                estatus,
+
+                impuesto_nombre,
+
+                impuesto_porcentaje,
+
+                nombre_archivo,
+
+                ruta_archivo,
+
+                fecha_sistema,
+
+                fecha_sistema,
+            )
+        )
+
+
+        po_id = cursor.lastrowid
+
+
+        conn.commit()
+
+
+    except Exception:
+
+        conn.rollback()
+
+        raise
+
+
+    finally:
+
+        conn.close()
+
+
+    return {
+
+        "ok": True,
+
+        "id": po_id,
+    }
+
+
+# ============================================================
+# ACTUALIZAR PURCHASE ORDER
+# ============================================================
+
+@app.put("/api/pos/{po_id}")
+def actualizar_po(
+
+    po_id: int,
+
+    cliente_id: int = Form(...),
+
+    po_cliente: str = Form(...),
+
+    gpmid: str = Form(...),
+
+    asunto: str = Form(""),
+
+    valor_po: float = Form(...),
+
+    gp_porcentaje: float = Form(...),
+
+    fecha: str = Form(...),
+
+    fabricante: str = Form(""),
+
+    pm: str = Form(""),
+
+    estatus: str = Form("Recibida"),
+
+    archivo: UploadFile | None = File(None),
+):
+
+    # --------------------------------------------------------
+    # PO EXISTENTE
+    # --------------------------------------------------------
+
+    po_actual = obtener_po(
+        po_id
+    )
+
+
+    # --------------------------------------------------------
+    # CLIENTE
+    # --------------------------------------------------------
+
+    cliente = obtener_cliente(
+        cliente_id
+    )
+
+
+    # --------------------------------------------------------
+    # VALIDACIONES
+    # --------------------------------------------------------
+
+    po_cliente = (
+        po_cliente.strip()
+    )
+
+
+    gpmid = (
+        gpmid.strip()
+    )
+
+
+    asunto = (
+        asunto.strip()
+    )
+
+
+    if not po_cliente:
+
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "El número de PO del cliente "
+                "es obligatorio"
+            )
+        )
+
+
+    if not gpmid:
+
+        raise HTTPException(
+            status_code=400,
+            detail="El GPMID es obligatorio"
+        )
+
+
+    if valor_po < 0:
+
+        raise HTTPException(
+            status_code=400,
+            detail="El valor de la PO no puede ser negativo"
+        )
+
+
+    if (
+        gp_porcentaje < 0
+        or
+        gp_porcentaje > 100
+    ):
+
+        raise HTTPException(
+            status_code=400,
+            detail="GP debe estar entre 0 y 100"
+        )
+
+
+    # --------------------------------------------------------
+    # CONSERVAR ARCHIVO ANTERIOR
+    # --------------------------------------------------------
+
+    nombre_archivo = (
+        po_actual.get(
+            "nombre_archivo"
+        )
+    )
+
+
+    ruta_archivo = (
+        po_actual.get(
+            "ruta_archivo"
+        )
+    )
+
+
+    # --------------------------------------------------------
+    # Si llega uno nuevo, guardar el nuevo.
+    #
+    # NO borramos el archivo anterior del disco.
+    # --------------------------------------------------------
+
+    if (
+        archivo
+        and
+        archivo.filename
+    ):
+
+        (
+            nombre_archivo,
+            ruta_archivo
+        ) = guardar_archivo(
+            archivo,
+            gpmid
+        )
+
+
+    # --------------------------------------------------------
+    # CONFIGURACIÓN FINANCIERA
+    #
+    # Si cambia el cliente de la PO,
+    # se toma la configuración del cliente seleccionado.
+    #
+    # Si sigue siendo el mismo cliente, preservamos el snapshot
+    # histórico que ya tenía la PO.
+    # --------------------------------------------------------
+
+    cliente_anterior_id = (
+        po_actual.get(
+            "cliente_id"
+        )
+    )
+
+
+    if (
+        cliente_anterior_id
+        and
+        int(cliente_anterior_id)
+        ==
+        int(cliente_id)
+    ):
+
+        moneda = (
+            po_actual.get(
+                "moneda"
+            )
+            or
+            cliente.get(
+                "moneda"
+            )
+            or
+            "USD"
+        )
+
+
+        impuesto_nombre = (
+            po_actual.get(
+                "impuesto_nombre"
+            )
+            or
+            cliente.get(
+                "impuesto_nombre"
+            )
+            or
+            "IVA"
+        )
+
+
+        impuesto_porcentaje = numero_seguro(
+
+            po_actual.get(
+                "impuesto_porcentaje"
+            )
+
+        )
+
+
+    else:
+
+        moneda = (
+            cliente.get(
+                "moneda"
+            )
+            or
+            "USD"
+        )
+
+
+        impuesto_nombre = (
+            cliente.get(
+                "impuesto_nombre"
+            )
+            or
+            "IVA"
+        )
+
+
+        impuesto_porcentaje = numero_seguro(
+
+            cliente.get(
+                "impuesto_porcentaje"
+            )
+
+        )
+
+
+    conn = get_db()
+
+
+    try:
+
+        conn.execute(
+            """
+            UPDATE purchase_orders
+
+            SET
+
+                cliente = ?,
+
+                cliente_id = ?,
+
+                po_cliente = ?,
+
+                gpmid = ?,
+
+                asunto = ?,
+
+                valor_po = ?,
+
+                gp_porcentaje = ?,
+
+                moneda = ?,
+
+                fecha = ?,
+
+                fabricante = ?,
+
+                pm = ?,
+
+                estatus = ?,
+
+                impuesto_nombre = ?,
+
+                impuesto_porcentaje = ?,
+
+                nombre_archivo = ?,
+
+                ruta_archivo = ?,
+
+                fecha_actualizacion = ?
+
+            WHERE id = ?
+            """,
+            (
+                cliente["nombre"],
+
+                cliente_id,
+
+                po_cliente,
+
+                gpmid,
+
+                asunto,
+
+                valor_po,
+
+                gp_porcentaje,
+
+                moneda,
+
+                fecha,
+
+                fabricante.strip(),
+
+                pm.strip(),
+
+                estatus,
+
+                impuesto_nombre,
+
+                impuesto_porcentaje,
+
+                nombre_archivo,
+
+                ruta_archivo,
+
+                ahora(),
+
+                po_id,
+            )
+        )
+
+
+        conn.commit()
+
+
+    except Exception:
+
+        conn.rollback()
+
+        raise
+
+
+    finally:
+
+        conn.close()
+
+
+    return {
+        "ok": True
+    }
+
+
+# ============================================================
+# DESCARGAR ARCHIVO
+# ============================================================
+
+@app.get("/api/pos/{po_id}/archivo")
+def descargar_archivo(
+    po_id: int
+):
+
+    po = obtener_po(
+        po_id
+    )
+
+
+    ruta_archivo = (
+        po.get(
+            "ruta_archivo"
+        )
+    )
+
+
+    if not ruta_archivo:
+
+        raise HTTPException(
+            status_code=404,
+            detail=(
+                "Esta Purchase Order "
+                "no tiene archivo"
+            )
+        )
+
+
+    ruta = Path(
+        ruta_archivo
+    )
+
+
+    if not ruta.exists():
+
+        raise HTTPException(
+            status_code=404,
+            detail=(
+                "El archivo registrado "
+                "no existe en el disco"
+            )
+        )
+
+
+    return FileResponse(
+
+        path=ruta,
+
+        filename=(
+            po.get(
+                "nombre_archivo"
+            )
+            or
+            ruta.name
+        )
+    )
+
+
+# ============================================================
+# ELIMINAR PO
+# ============================================================
+
+@app.delete("/api/pos/{po_id}")
+def eliminar_po(
+    po_id: int
+):
+
+    # Verificar existencia
+    obtener_po(
+        po_id
+    )
+
+
+    conn = get_db()
+
+
+    try:
+
+        conn.execute(
+            """
+            DELETE FROM purchase_orders
+            WHERE id = ?
+            """,
+            (po_id,)
+        )
+
+
+        conn.commit()
+
+
+    except Exception:
+
+        conn.rollback()
+
+        raise
+
+
+    finally:
+
+        conn.close()
+
+
+    # --------------------------------------------------------
+    # IMPORTANTE:
+    #
+    # NO eliminamos el archivo físico.
+    #
+    # Esto protege el documento incluso si alguien elimina
+    # accidentalmente el registro.
+    # --------------------------------------------------------
+
+    return {
+        "ok": True
+    }
+
+
+# ============================================================
+# CONVERSIÓN NUMÉRICA SEGURA
+# ============================================================
+
+def numero_seguro(
+    valor
+):
+
+    try:
+
+        if valor is None:
+
+            return 0.0
+
+
+        return float(
+            valor
+        )
+
+
+    except (
+        TypeError,
+        ValueError
+    ):
+
+        return 0.0
+
+
+
+# ============================================================
+# EXPORTAR ESTADÍSTICAS A EXCEL
+# ============================================================
+
+@app.get("/api/export/statistics")
+def exportar_estadisticas(
+
+    fecha_desde: str = "",
+    fecha_hasta: str = "",
+
+    cliente: str = "",
+    fabricante: str = "",
+    pm: str = "",
+    estatus: str = "",
+
+    buscar: str = "",
+):
+
+    conn = get_db()
+
+    try:
+
+        # ====================================================
+        # QUERY
+        # ====================================================
+
+        sql = """
+            SELECT
+                po.*
+            FROM purchase_orders po
+            WHERE 1 = 1
+        """
+
+        parametros = []
+
+
+        # ----------------------------------------------------
+        # FECHAS
+        # ----------------------------------------------------
+
+        if fecha_desde:
+
+            sql += """
+                AND po.fecha >= ?
+            """
+
+            parametros.append(
+                fecha_desde
+            )
+
+
+        if fecha_hasta:
+
+            sql += """
+                AND po.fecha <= ?
+            """
+
+            parametros.append(
+                fecha_hasta
+            )
+
+
+        # ----------------------------------------------------
+        # CLIENTE
+        # ----------------------------------------------------
+
+        if cliente:
+
+            sql += """
+                AND po.cliente = ?
+            """
+
+            parametros.append(
+                cliente
+            )
+
+
+        # ----------------------------------------------------
+        # FABRICANTE
+        # ----------------------------------------------------
+
+        if fabricante:
+
+            sql += """
+                AND po.fabricante = ?
+            """
+
+            parametros.append(
+                fabricante
+            )
+
+
+        # ----------------------------------------------------
+        # PM
+        # ----------------------------------------------------
+
+        if pm:
+
+            sql += """
+                AND po.pm = ?
+            """
+
+            parametros.append(
+                pm
+            )
+
+
+        # ----------------------------------------------------
+        # ESTATUS
+        # ----------------------------------------------------
+
+        if estatus:
+
+            sql += """
+                AND po.estatus = ?
+            """
+
+            parametros.append(
+                estatus
+            )
+
+
+        # ----------------------------------------------------
+        # BUSCADOR GENERAL
+        # ----------------------------------------------------
+
+        if buscar:
+
+            patron = (
+                f"%{buscar}%"
+            )
+
+            sql += """
+                AND (
+                    po.cliente LIKE ?
+                    OR po.po_cliente LIKE ?
+                    OR po.gpmid LIKE ?
+                    OR po.asunto LIKE ?
+                    OR po.fabricante LIKE ?
+                    OR po.pm LIKE ?
+                    OR po.estatus LIKE ?
+                    OR po.nombre_archivo LIKE ?
+                )
+            """
+
+            parametros.extend(
+                [patron] * 8
+            )
+
+
+        sql += """
+            ORDER BY
+                po.fecha DESC,
+                po.id DESC
+        """
+
+
+        rows = conn.execute(
+            sql,
+            parametros
+        ).fetchall()
+
+
+    finally:
+
+        conn.close()
+
+
+    datos = [
+        dict(row)
+        for row in rows
+    ]
+
+
+    # ========================================================
+    # FUNCIONES FINANCIERAS
+    # ========================================================
+
+    def numero(valor):
+
+        try:
+
+            if valor is None:
+                return 0.0
+
+            return float(valor)
+
+        except (
+            ValueError,
+            TypeError
+        ):
+
+            return 0.0
+
+
+    def calcular(po):
+
+        venta = numero(
+            po.get("valor_po")
+        )
+
+        gp_porcentaje = numero(
+            po.get("gp_porcentaje")
+        )
+
+        impuesto_porcentaje = numero(
+            po.get("impuesto_porcentaje")
+        )
+
+
+        gp = (
+            venta
+            *
+            gp_porcentaje
+            /
+            100
+        )
+
+
+        costo = (
+            venta
+            -
+            gp
+        )
+
+
+        impuesto = (
+            venta
+            *
+            impuesto_porcentaje
+            /
+            100
+        )
+
+
+        total = (
+            venta
+            +
+            impuesto
+        )
+
+
+        return {
+
+            "venta": venta,
+
+            "costo": costo,
+
+            "gp": gp,
+
+            "gp_porcentaje":
+                gp_porcentaje,
+
+            "impuesto":
+                impuesto,
+
+            "total":
+                total,
+        }
+
+
+    # ========================================================
+    # CREAR WORKBOOK
+    # ========================================================
+
+    wb = Workbook()
+
+
+    # ========================================================
+    # ESTILOS
+    # ========================================================
+
+    fill_header = PatternFill(
+        "solid",
+        fgColor="1F4E78"
+    )
+
+
+    fill_title = PatternFill(
+        "solid",
+        fgColor="D9EAF7"
+    )
+
+
+    font_header = Font(
+        color="FFFFFF",
+        bold=True
+    )
+
+
+    font_title = Font(
+        bold=True,
+        size=14
+    )
+
+
+    font_bold = Font(
+        bold=True
+    )
+
+
+    border = Border(
+
+        bottom=Side(
+            style="thin",
+            color="D9D9D9"
+        )
+    )
+
+
+    money_format = (
+        '#,##0.00'
+    )
+
+
+    percent_format = (
+        '0.00%'
+    )
+
+
+    # ========================================================
+    # UTILIDADES EXCEL
+    # ========================================================
+
+    def estilo_header(ws):
+
+        for cell in ws[1]:
+
+            cell.fill = fill_header
+            cell.font = font_header
+
+            cell.alignment = Alignment(
+                horizontal="center",
+                vertical="center"
+            )
+
+
+    def ajustar_columnas(ws):
+
+        for column_cells in ws.columns:
+
+            max_length = 0
+
+            letra = (
+                column_cells[0]
+                .column_letter
+            )
+
+
+            for cell in column_cells:
+
+                try:
+
+                    longitud = len(
+                        str(
+                            cell.value
+                            if cell.value is not None
+                            else ""
+                        )
+                    )
+
+                    max_length = max(
+                        max_length,
+                        longitud
+                    )
+
+                except Exception:
+
+                    pass
+
+
+            ws.column_dimensions[
+                letra
+            ].width = min(
+                max_length + 3,
+                45
+            )
+
+
+    # ========================================================
+    # CALCULAR TOTALES
+    # ========================================================
+
+    total_venta = 0.0
+    total_costo = 0.0
+    total_gp = 0.0
+    total_impuesto = 0.0
+    total_general = 0.0
+
+
+    for po in datos:
+
+        calc = calcular(po)
+
+        total_venta += (
+            calc["venta"]
+        )
+
+        total_costo += (
+            calc["costo"]
+        )
+
+        total_gp += (
+            calc["gp"]
+        )
+
+        total_impuesto += (
+            calc["impuesto"]
+        )
+
+        total_general += (
+            calc["total"]
+        )
+
+
+    if total_venta:
+
+        gp_consolidado = (
+            total_gp
+            /
+            total_venta
+        )
+
+    else:
+
+        gp_consolidado = 0
+
+
+    # ========================================================
+    # HOJA 1 - RESUMEN
+    # ========================================================
+
+    ws = wb.active
+
+    ws.title = "Resumen"
+
+
+    ws["A1"] = (
+        "Reporte de Purchase Orders"
+    )
+
+    ws["A1"].font = Font(
+        bold=True,
+        size=18
+    )
+
+
+    ws["A3"] = "Fecha generación"
+
+    ws["B3"] = datetime.now().strftime(
+        "%Y-%m-%d %H:%M:%S"
+    )
+
+
+    ws["A5"] = "Cantidad de PO"
+    ws["B5"] = len(datos)
+
+
+    ws["A6"] = "Venta"
+    ws["B6"] = total_venta
+
+
+    ws["A7"] = "Costo"
+    ws["B7"] = total_costo
+
+
+    ws["A8"] = "Gross Profit"
+    ws["B8"] = total_gp
+
+
+    ws["A9"] = "GP %"
+    ws["B9"] = gp_consolidado
+
+
+    ws["A10"] = "Impuestos"
+    ws["B10"] = total_impuesto
+
+
+    ws["A11"] = "Total con impuestos"
+    ws["B11"] = total_general
+
+
+    for row in range(
+        5,
+        12
+    ):
+
+        ws[
+            f"A{row}"
+        ].font = font_bold
+
+
+    for row in [
+        6,
+        7,
+        8,
+        10,
+        11
+    ]:
+
+        ws[
+            f"B{row}"
+        ].number_format = (
+            money_format
+        )
+
+
+    ws["B9"].number_format = (
+        percent_format
+    )
+
+
+    # --------------------------------------------------------
+    # FILTROS UTILIZADOS
+    # --------------------------------------------------------
+
+    ws["D3"] = "Filtros aplicados"
+    ws["D3"].font = font_title
+
+
+    filtros = [
+
+        (
+            "Fecha desde",
+            fecha_desde or "Todas"
+        ),
+
+        (
+            "Fecha hasta",
+            fecha_hasta or "Todas"
+        ),
+
+        (
+            "Cliente",
+            cliente or "Todos"
+        ),
+
+        (
+            "Fabricante",
+            fabricante or "Todos"
+        ),
+
+        (
+            "Project Manager",
+            pm or "Todos"
+        ),
+
+        (
+            "Estatus",
+            estatus or "Todos"
+        ),
+
+        (
+            "Buscar",
+            buscar or "—"
+        ),
+    ]
+
+
+    fila = 4
+
+
+    for nombre, valor in filtros:
+
+        ws.cell(
+            fila,
+            4,
+            nombre
+        ).font = font_bold
+
+        ws.cell(
+            fila,
+            5,
+            valor
+        )
+
+        fila += 1
+
+
+    ajustar_columnas(ws)
+
+
+    # ========================================================
+    # HOJA 2 - DETALLE PO
+    # ========================================================
+
+    ws = wb.create_sheet(
+        "Detalle PO"
+    )
+
+
+    headers = [
+
+        "Cliente",
+        "PO Cliente",
+        "GPMID",
+        "Asunto",
+        "Fecha",
+        "Fabricante",
+        "Project Manager",
+        "Estatus",
+
+        "Moneda",
+
+        "Venta",
+        "GP %",
+        "Gross Profit",
+        "Costo",
+
+        "Impuesto",
+        "Impuesto %",
+        "Valor Impuesto",
+
+        "Total",
+
+        "Archivo",
+    ]
+
+
+    ws.append(
+        headers
+    )
+
+
+    estilo_header(ws)
+
+
+    for po in datos:
+
+        calc = calcular(po)
+
+
+        ws.append([
+
+            po.get("cliente") or "",
+
+            po.get("po_cliente") or "",
+
+            po.get("gpmid") or "",
+
+            po.get("asunto") or "",
+
+            po.get("fecha") or "",
+
+            po.get("fabricante") or "",
+
+            po.get("pm") or "",
+
+            po.get("estatus") or "",
+
+            po.get("moneda") or "",
+
+            calc["venta"],
+
+            calc["gp_porcentaje"] / 100,
+
+            calc["gp"],
+
+            calc["costo"],
+
+            po.get(
+                "impuesto_nombre"
+            ) or "",
+
+            numero(
+                po.get(
+                    "impuesto_porcentaje"
+                )
+            ) / 100,
+
+            calc["impuesto"],
+
+            calc["total"],
+
+            po.get(
+                "nombre_archivo"
+            ) or "",
+        ])
+
+
+    for row in range(
+        2,
+        ws.max_row + 1
+    ):
+
+        for col in [
+            10,
+            12,
+            13,
+            16,
+            17
+        ]:
+
+            ws.cell(
+                row,
+                col
+            ).number_format = (
+                money_format
+            )
+
+
+        ws.cell(
+            row,
+            11
+        ).number_format = (
+            percent_format
+        )
+
+
+        ws.cell(
+            row,
+            15
+        ).number_format = (
+            percent_format
+        )
+
+
+    ws.freeze_panes = "A2"
+
+    ws.auto_filter.ref = (
+        ws.dimensions
+    )
+
+
+    ajustar_columnas(ws)
+
+
+    # ========================================================
+    # FUNCIÓN DE AGRUPACIÓN
+    # ========================================================
+
+    def agrupar(
+        campo,
+        valor_vacio="Sin definir"
+    ):
+
+        grupos = defaultdict(
+            lambda: {
+
+                "cantidad": 0,
+
+                "venta": 0.0,
+
+                "costo": 0.0,
+
+                "gp": 0.0,
+
+                "impuesto": 0.0,
+
+                "total": 0.0,
+            }
+        )
+
+
+        for po in datos:
+
+            clave = (
+                po.get(campo)
+                or
+                valor_vacio
+            )
+
+
+            calc = calcular(po)
+
+
+            grupo = grupos[
+                str(clave)
+            ]
+
+
+            grupo[
+                "cantidad"
+            ] += 1
+
+
+            grupo[
+                "venta"
+            ] += calc["venta"]
+
+
+            grupo[
+                "costo"
+            ] += calc["costo"]
+
+
+            grupo[
+                "gp"
+            ] += calc["gp"]
+
+
+            grupo[
+                "impuesto"
+            ] += calc["impuesto"]
+
+
+            grupo[
+                "total"
+            ] += calc["total"]
+
+
+        return grupos
+
+
+    # ========================================================
+    # CREAR HOJA DE ESTADÍSTICA
+    # ========================================================
+
+    def crear_hoja_estadistica(
+        nombre_hoja,
+        titulo_columna,
+        campo
+    ):
+
+        ws = wb.create_sheet(
+            nombre_hoja
+        )
+
+
+        ws.append([
+
+            titulo_columna,
+
+            "# PO",
+
+            "Venta",
+
+            "Costo",
+
+            "Gross Profit",
+
+            "GP %",
+
+            "Impuestos",
+
+            "Total",
+        ])
+
+
+        estilo_header(ws)
+
+
+        grupos = agrupar(
+            campo
+        )
+
+
+        ordenados = sorted(
+
+            grupos.items(),
+
+            key=lambda x:
+                x[1]["venta"],
+
+            reverse=True
+        )
+
+
+        for clave, grupo in ordenados:
+
+            venta = (
+                grupo["venta"]
+            )
+
+            gp = (
+                grupo["gp"]
+            )
+
+
+            gp_pct = (
+
+                gp / venta
+
+                if venta
+
+                else 0
+
+            )
+
+
+            ws.append([
+
+                clave,
+
+                grupo["cantidad"],
+
+                venta,
+
+                grupo["costo"],
+
+                gp,
+
+                gp_pct,
+
+                grupo["impuesto"],
+
+                grupo["total"],
+            ])
+
+
+        # ----------------------------------------------------
+        # FORMATOS
+        # ----------------------------------------------------
+
+        for row in range(
+            2,
+            ws.max_row + 1
+        ):
+
+            for col in [
+                3,
+                4,
+                5,
+                7,
+                8
+            ]:
+
+                ws.cell(
+                    row,
+                    col
+                ).number_format = (
+                    money_format
+                )
+
+
+            ws.cell(
+                row,
+                6
+            ).number_format = (
+                percent_format
+            )
+
+
+        ws.freeze_panes = "A2"
+
+
+        ajustar_columnas(ws)
+
+
+        # ----------------------------------------------------
+        # GRÁFICO
+        # ----------------------------------------------------
+
+        if ws.max_row >= 2:
+
+            chart = BarChart()
+
+            chart.title = (
+                f"Venta por "
+                f"{titulo_columna}"
+            )
+
+            chart.y_axis.title = (
+                "Venta"
+            )
+
+            chart.x_axis.title = (
+                titulo_columna
+            )
+
+
+            data_chart = Reference(
+
+                ws,
+
+                min_col=3,
+
+                min_row=1,
+
+                max_row=ws.max_row
+            )
+
+
+            categorias = Reference(
+
+                ws,
+
+                min_col=1,
+
+                min_row=2,
+
+                max_row=ws.max_row
+            )
+
+
+            chart.add_data(
+                data_chart,
+                titles_from_data=True
+            )
+
+
+            chart.set_categories(
+                categorias
+            )
+
+
+            chart.height = 8
+            chart.width = 16
+
+
+            ws.add_chart(
+                chart,
+                "J2"
+            )
+
+
+        return ws
+
+
+    # ========================================================
+    # POR CLIENTE
+    # ========================================================
+
+    crear_hoja_estadistica(
+
+        "Por Cliente",
+
+        "Cliente",
+
+        "cliente"
+    )
+
+
+    # ========================================================
+    # POR FABRICANTE
+    # ========================================================
+
+    crear_hoja_estadistica(
+
+        "Por Fabricante",
+
+        "Fabricante",
+
+        "fabricante"
+    )
+
+
+    # ========================================================
+    # POR PM
+    # ========================================================
+
+    crear_hoja_estadistica(
+
+        "Por PM",
+
+        "Project Manager",
+
+        "pm"
+    )
+
+
+    # ========================================================
+    # POR ESTATUS
+    # ========================================================
+
+    ws = crear_hoja_estadistica(
+
+        "Por Estatus",
+
+        "Estatus",
+
+        "estatus"
+    )
+
+
+    # --------------------------------------------------------
+    # PIE DE ESTATUS
+    # --------------------------------------------------------
+
+    if ws.max_row >= 2:
+
+        pie = PieChart()
+
+        pie.title = (
+            "Distribución de PO por estatus"
+        )
+
+
+        labels = Reference(
+
+            ws,
+
+            min_col=1,
+
+            min_row=2,
+
+            max_row=ws.max_row
+        )
+
+
+        data_chart = Reference(
+
+            ws,
+
+            min_col=2,
+
+            min_row=1,
+
+            max_row=ws.max_row
+        )
+
+
+        pie.add_data(
+            data_chart,
+            titles_from_data=True
+        )
+
+
+        pie.set_categories(
+            labels
+        )
+
+
+        pie.height = 8
+        pie.width = 12
+
+
+        ws.add_chart(
+            pie,
+            "J20"
+        )
+
+
+    # ========================================================
+    # POR MES
+    # ========================================================
+
+    ws = wb.create_sheet(
+        "Por Mes"
+    )
+
+
+    ws.append([
+
+        "Mes",
+
+        "# PO",
+
+        "Venta",
+
+        "Costo",
+
+        "Gross Profit",
+
+        "GP %",
+
+        "Impuestos",
+
+        "Total",
+    ])
+
+
+    estilo_header(ws)
+
+
+    meses = defaultdict(
+        lambda: {
+
+            "cantidad": 0,
+
+            "venta": 0.0,
+
+            "costo": 0.0,
+
+            "gp": 0.0,
+
+            "impuesto": 0.0,
+
+            "total": 0.0,
+        }
+    )
+
+
+    for po in datos:
+
+        fecha_po = (
+            po.get("fecha")
+            or ""
+        )
+
+
+        if len(fecha_po) >= 7:
+
+            mes = fecha_po[:7]
+
+        else:
+
+            mes = "Sin fecha"
+
+
+        calc = calcular(po)
+
+
+        grupo = meses[mes]
+
+
+        grupo[
+            "cantidad"
+        ] += 1
+
+
+        grupo[
+            "venta"
+        ] += calc["venta"]
+
+
+        grupo[
+            "costo"
+        ] += calc["costo"]
+
+
+        grupo[
+            "gp"
+        ] += calc["gp"]
+
+
+        grupo[
+            "impuesto"
+        ] += calc["impuesto"]
+
+
+        grupo[
+            "total"
+        ] += calc["total"]
+
+
+    # --------------------------------------------------------
+    # Orden cronológico
+    # --------------------------------------------------------
+
+    meses_ordenados = sorted(
+
+        meses.items(),
+
+        key=lambda x:
+            (
+                x[0] == "Sin fecha",
+                x[0]
+            )
+    )
+
+
+    for mes, grupo in meses_ordenados:
+
+        venta = grupo["venta"]
+
+        gp = grupo["gp"]
+
+
+        gp_pct = (
+
+            gp / venta
+
+            if venta
+
+            else 0
+
+        )
+
+
+        ws.append([
+
+            mes,
+
+            grupo["cantidad"],
+
+            venta,
+
+            grupo["costo"],
+
+            gp,
+
+            gp_pct,
+
+            grupo["impuesto"],
+
+            grupo["total"],
+        ])
+
+
+    for row in range(
+        2,
+        ws.max_row + 1
+    ):
+
+        for col in [
+            3,
+            4,
+            5,
+            7,
+            8
+        ]:
+
+            ws.cell(
+                row,
+                col
+            ).number_format = (
+                money_format
+            )
+
+
+        ws.cell(
+            row,
+            6
+        ).number_format = (
+            percent_format
+        )
+
+
+    ajustar_columnas(ws)
+
+
+    # --------------------------------------------------------
+    # GRÁFICO MENSUAL
+    # --------------------------------------------------------
+
+    if ws.max_row >= 2:
+
+        chart = LineChart()
+
+        chart.title = (
+            "Evolución mensual"
+        )
+
+        chart.y_axis.title = (
+            "Valor"
+        )
+
+        chart.x_axis.title = (
+            "Mes"
+        )
+
+
+        data_chart = Reference(
+
+            ws,
+
+            min_col=3,
+
+            max_col=5,
+
+            min_row=1,
+
+            max_row=ws.max_row
+        )
+
+
+        categorias = Reference(
+
+            ws,
+
+            min_col=1,
+
+            min_row=2,
+
+            max_row=ws.max_row
+        )
+
+
+        chart.add_data(
+            data_chart,
+            titles_from_data=True
+        )
+
+
+        chart.set_categories(
+            categorias
+        )
+
+
+        chart.height = 9
+        chart.width = 18
+
+
+        ws.add_chart(
+            chart,
+            "J2"
+        )
+
+
+    # ========================================================
+    # GUARDAR EN MEMORIA
+    # ========================================================
+
+    buffer = BytesIO()
+
+
+    wb.save(
+        buffer
+    )
+
+
+    buffer.seek(0)
+
+
+    fecha_archivo = datetime.now().strftime(
+        "%Y%m%d_%H%M%S"
+    )
+
+
+    nombre_archivo = (
+        f"estadisticas_po_"
+        f"{fecha_archivo}.xlsx"
+    )
+
+
+    return StreamingResponse(
+
+        buffer,
+
+        media_type=(
+            "application/"
+            "vnd.openxmlformats-officedocument."
+            "spreadsheetml.sheet"
+        ),
+
+        headers={
+
+            "Content-Disposition":
+                (
+                    f'attachment; '
+                    f'filename="{nombre_archivo}"'
+                )
+        }
+    )
+
+
+# ============================================================
+# EXPORTAR ESTADÍSTICAS A EXCEL
+# ============================================================
+
+@app.get("/api/export/statistics")
+def exportar_estadisticas(
+
+    fecha_desde: str = "",
+    fecha_hasta: str = "",
+
+    cliente: str = "",
+    fabricante: str = "",
+    pm: str = "",
+    estatus: str = "",
+
+    buscar: str = "",
+):
+
+    conn = get_db()
+
+    try:
+
+        # ====================================================
+        # QUERY
+        # ====================================================
+
+        sql = """
+            SELECT
+                po.*
+            FROM purchase_orders po
+            WHERE 1 = 1
+        """
+
+        parametros = []
+
+
+        # ----------------------------------------------------
+        # FECHAS
+        # ----------------------------------------------------
+
+        if fecha_desde:
+
+            sql += """
+                AND po.fecha >= ?
+            """
+
+            parametros.append(
+                fecha_desde
+            )
+
+
+        if fecha_hasta:
+
+            sql += """
+                AND po.fecha <= ?
+            """
+
+            parametros.append(
+                fecha_hasta
+            )
+
+
+        # ----------------------------------------------------
+        # CLIENTE
+        # ----------------------------------------------------
+
+        if cliente:
+
+            sql += """
+                AND po.cliente = ?
+            """
+
+            parametros.append(
+                cliente
+            )
+
+
+        # ----------------------------------------------------
+        # FABRICANTE
+        # ----------------------------------------------------
+
+        if fabricante:
+
+            sql += """
+                AND po.fabricante = ?
+            """
+
+            parametros.append(
+                fabricante
+            )
+
+
+        # ----------------------------------------------------
+        # PM
+        # ----------------------------------------------------
+
+        if pm:
+
+            sql += """
+                AND po.pm = ?
+            """
+
+            parametros.append(
+                pm
+            )
+
+
+        # ----------------------------------------------------
+        # ESTATUS
+        # ----------------------------------------------------
+
+        if estatus:
+
+            sql += """
+                AND po.estatus = ?
+            """
+
+            parametros.append(
+                estatus
+            )
+
+
+        # ----------------------------------------------------
+        # BUSCADOR GENERAL
+        # ----------------------------------------------------
+
+        if buscar:
+
+            patron = (
+                f"%{buscar}%"
+            )
+
+            sql += """
+                AND (
+                    po.cliente LIKE ?
+                    OR po.po_cliente LIKE ?
+                    OR po.gpmid LIKE ?
+                    OR po.asunto LIKE ?
+                    OR po.fabricante LIKE ?
+                    OR po.pm LIKE ?
+                    OR po.estatus LIKE ?
+                    OR po.nombre_archivo LIKE ?
+                )
+            """
+
+            parametros.extend(
+                [patron] * 8
+            )
+
+
+        sql += """
+            ORDER BY
+                po.fecha DESC,
+                po.id DESC
+        """
+
+
+        rows = conn.execute(
+            sql,
+            parametros
+        ).fetchall()
+
+
+    finally:
+
+        conn.close()
+
+
+    datos = [
+        dict(row)
+        for row in rows
+    ]
+
+
+    # ========================================================
+    # FUNCIONES FINANCIERAS
+    # ========================================================
+
+    def numero(valor):
+
+        try:
+
+            if valor is None:
+                return 0.0
+
+            return float(valor)
+
+        except (
+            ValueError,
+            TypeError
+        ):
+
+            return 0.0
+
+
+    def calcular(po):
+
+        venta = numero(
+            po.get("valor_po")
+        )
+
+        gp_porcentaje = numero(
+            po.get("gp_porcentaje")
+        )
+
+        impuesto_porcentaje = numero(
+            po.get("impuesto_porcentaje")
+        )
+
+
+        gp = (
+            venta
+            *
+            gp_porcentaje
+            /
+            100
+        )
+
+
+        costo = (
+            venta
+            -
+            gp
+        )
+
+
+        impuesto = (
+            venta
+            *
+            impuesto_porcentaje
+            /
+            100
+        )
+
+
+        total = (
+            venta
+            +
+            impuesto
+        )
+
+
+        return {
+
+            "venta": venta,
+
+            "costo": costo,
+
+            "gp": gp,
+
+            "gp_porcentaje":
+                gp_porcentaje,
+
+            "impuesto":
+                impuesto,
+
+            "total":
+                total,
+        }
+
+
+    # ========================================================
+    # CREAR WORKBOOK
+    # ========================================================
+
+    wb = Workbook()
+
+
+    # ========================================================
+    # ESTILOS
+    # ========================================================
+
+    fill_header = PatternFill(
+        "solid",
+        fgColor="1F4E78"
+    )
+
+
+    fill_title = PatternFill(
+        "solid",
+        fgColor="D9EAF7"
+    )
+
+
+    font_header = Font(
+        color="FFFFFF",
+        bold=True
+    )
+
+
+    font_title = Font(
+        bold=True,
+        size=14
+    )
+
+
+    font_bold = Font(
+        bold=True
+    )
+
+
+    border = Border(
+
+        bottom=Side(
+            style="thin",
+            color="D9D9D9"
+        )
+    )
+
+
+    money_format = (
+        '#,##0.00'
+    )
+
+
+    percent_format = (
+        '0.00%'
+    )
+
+
+    # ========================================================
+    # UTILIDADES EXCEL
+    # ========================================================
+
+    def estilo_header(ws):
+
+        for cell in ws[1]:
+
+            cell.fill = fill_header
+            cell.font = font_header
+
+            cell.alignment = Alignment(
+                horizontal="center",
+                vertical="center"
+            )
+
+
+    def ajustar_columnas(ws):
+
+        for column_cells in ws.columns:
+
+            max_length = 0
+
+            letra = (
+                column_cells[0]
+                .column_letter
+            )
+
+
+            for cell in column_cells:
+
+                try:
+
+                    longitud = len(
+                        str(
+                            cell.value
+                            if cell.value is not None
+                            else ""
+                        )
+                    )
+
+                    max_length = max(
+                        max_length,
+                        longitud
+                    )
+
+                except Exception:
+
+                    pass
+
+
+            ws.column_dimensions[
+                letra
+            ].width = min(
+                max_length + 3,
+                45
+            )
+
+
+    # ========================================================
+    # CALCULAR TOTALES
+    # ========================================================
+
+    total_venta = 0.0
+    total_costo = 0.0
+    total_gp = 0.0
+    total_impuesto = 0.0
+    total_general = 0.0
+
+
+    for po in datos:
+
+        calc = calcular(po)
+
+        total_venta += (
+            calc["venta"]
+        )
+
+        total_costo += (
+            calc["costo"]
+        )
+
+        total_gp += (
+            calc["gp"]
+        )
+
+        total_impuesto += (
+            calc["impuesto"]
+        )
+
+        total_general += (
+            calc["total"]
+        )
+
+
+    if total_venta:
+
+        gp_consolidado = (
+            total_gp
+            /
+            total_venta
+        )
+
+    else:
+
+        gp_consolidado = 0
+
+
+    # ========================================================
+    # HOJA 1 - RESUMEN
+    # ========================================================
+
+    ws = wb.active
+
+    ws.title = "Resumen"
+
+
+    ws["A1"] = (
+        "Reporte de Purchase Orders"
+    )
+
+    ws["A1"].font = Font(
+        bold=True,
+        size=18
+    )
+
+
+    ws["A3"] = "Fecha generación"
+
+    ws["B3"] = datetime.now().strftime(
+        "%Y-%m-%d %H:%M:%S"
+    )
+
+
+    ws["A5"] = "Cantidad de PO"
+    ws["B5"] = len(datos)
+
+
+    ws["A6"] = "Venta"
+    ws["B6"] = total_venta
+
+
+    ws["A7"] = "Costo"
+    ws["B7"] = total_costo
+
+
+    ws["A8"] = "Gross Profit"
+    ws["B8"] = total_gp
+
+
+    ws["A9"] = "GP %"
+    ws["B9"] = gp_consolidado
+
+
+    ws["A10"] = "Impuestos"
+    ws["B10"] = total_impuesto
+
+
+    ws["A11"] = "Total con impuestos"
+    ws["B11"] = total_general
+
+
+    for row in range(
+        5,
+        12
+    ):
+
+        ws[
+            f"A{row}"
+        ].font = font_bold
+
+
+    for row in [
+        6,
+        7,
+        8,
+        10,
+        11
+    ]:
+
+        ws[
+            f"B{row}"
+        ].number_format = (
+            money_format
+        )
+
+
+    ws["B9"].number_format = (
+        percent_format
+    )
+
+
+    # --------------------------------------------------------
+    # FILTROS UTILIZADOS
+    # --------------------------------------------------------
+
+    ws["D3"] = "Filtros aplicados"
+    ws["D3"].font = font_title
+
+
+    filtros = [
+
+        (
+            "Fecha desde",
+            fecha_desde or "Todas"
+        ),
+
+        (
+            "Fecha hasta",
+            fecha_hasta or "Todas"
+        ),
+
+        (
+            "Cliente",
+            cliente or "Todos"
+        ),
+
+        (
+            "Fabricante",
+            fabricante or "Todos"
+        ),
+
+        (
+            "Project Manager",
+            pm or "Todos"
+        ),
+
+        (
+            "Estatus",
+            estatus or "Todos"
+        ),
+
+        (
+            "Buscar",
+            buscar or "—"
+        ),
+    ]
+
+
+    fila = 4
+
+
+    for nombre, valor in filtros:
+
+        ws.cell(
+            fila,
+            4,
+            nombre
+        ).font = font_bold
+
+        ws.cell(
+            fila,
+            5,
+            valor
+        )
+
+        fila += 1
+
+
+    ajustar_columnas(ws)
+
+
+    # ========================================================
+    # HOJA 2 - DETALLE PO
+    # ========================================================
+
+    ws = wb.create_sheet(
+        "Detalle PO"
+    )
+
+
+    headers = [
+
+        "Cliente",
+        "PO Cliente",
+        "GPMID",
+        "Asunto",
+        "Fecha",
+        "Fabricante",
+        "Project Manager",
+        "Estatus",
+
+        "Moneda",
+
+        "Venta",
+        "GP %",
+        "Gross Profit",
+        "Costo",
+
+        "Impuesto",
+        "Impuesto %",
+        "Valor Impuesto",
+
+        "Total",
+
+        "Archivo",
+    ]
+
+
+    ws.append(
+        headers
+    )
+
+
+    estilo_header(ws)
+
+
+    for po in datos:
+
+        calc = calcular(po)
+
+
+        ws.append([
+
+            po.get("cliente") or "",
+
+            po.get("po_cliente") or "",
+
+            po.get("gpmid") or "",
+
+            po.get("asunto") or "",
+
+            po.get("fecha") or "",
+
+            po.get("fabricante") or "",
+
+            po.get("pm") or "",
+
+            po.get("estatus") or "",
+
+            po.get("moneda") or "",
+
+            calc["venta"],
+
+            calc["gp_porcentaje"] / 100,
+
+            calc["gp"],
+
+            calc["costo"],
+
+            po.get(
+                "impuesto_nombre"
+            ) or "",
+
+            numero(
+                po.get(
+                    "impuesto_porcentaje"
+                )
+            ) / 100,
+
+            calc["impuesto"],
+
+            calc["total"],
+
+            po.get(
+                "nombre_archivo"
+            ) or "",
+        ])
+
+
+    for row in range(
+        2,
+        ws.max_row + 1
+    ):
+
+        for col in [
+            10,
+            12,
+            13,
+            16,
+            17
+        ]:
+
+            ws.cell(
+                row,
+                col
+            ).number_format = (
+                money_format
+            )
+
+
+        ws.cell(
+            row,
+            11
+        ).number_format = (
+            percent_format
+        )
+
+
+        ws.cell(
+            row,
+            15
+        ).number_format = (
+            percent_format
+        )
+
+
+    ws.freeze_panes = "A2"
+
+    ws.auto_filter.ref = (
+        ws.dimensions
+    )
+
+
+    ajustar_columnas(ws)
+
+
+    # ========================================================
+    # FUNCIÓN DE AGRUPACIÓN
+    # ========================================================
+
+    def agrupar(
+        campo,
+        valor_vacio="Sin definir"
+    ):
+
+        grupos = defaultdict(
+            lambda: {
+
+                "cantidad": 0,
+
+                "venta": 0.0,
+
+                "costo": 0.0,
+
+                "gp": 0.0,
+
+                "impuesto": 0.0,
+
+                "total": 0.0,
+            }
+        )
+
+
+        for po in datos:
+
+            clave = (
+                po.get(campo)
+                or
+                valor_vacio
+            )
+
+
+            calc = calcular(po)
+
+
+            grupo = grupos[
+                str(clave)
+            ]
+
+
+            grupo[
+                "cantidad"
+            ] += 1
+
+
+            grupo[
+                "venta"
+            ] += calc["venta"]
+
+
+            grupo[
+                "costo"
+            ] += calc["costo"]
+
+
+            grupo[
+                "gp"
+            ] += calc["gp"]
+
+
+            grupo[
+                "impuesto"
+            ] += calc["impuesto"]
+
+
+            grupo[
+                "total"
+            ] += calc["total"]
+
+
+        return grupos
+
+
+    # ========================================================
+    # CREAR HOJA DE ESTADÍSTICA
+    # ========================================================
+
+    def crear_hoja_estadistica(
+        nombre_hoja,
+        titulo_columna,
+        campo
+    ):
+
+        ws = wb.create_sheet(
+            nombre_hoja
+        )
+
+
+        ws.append([
+
+            titulo_columna,
+
+            "# PO",
+
+            "Venta",
+
+            "Costo",
+
+            "Gross Profit",
+
+            "GP %",
+
+            "Impuestos",
+
+            "Total",
+        ])
+
+
+        estilo_header(ws)
+
+
+        grupos = agrupar(
+            campo
+        )
+
+
+        ordenados = sorted(
+
+            grupos.items(),
+
+            key=lambda x:
+                x[1]["venta"],
+
+            reverse=True
+        )
+
+
+        for clave, grupo in ordenados:
+
+            venta = (
+                grupo["venta"]
+            )
+
+            gp = (
+                grupo["gp"]
+            )
+
+
+            gp_pct = (
+
+                gp / venta
+
+                if venta
+
+                else 0
+
+            )
+
+
+            ws.append([
+
+                clave,
+
+                grupo["cantidad"],
+
+                venta,
+
+                grupo["costo"],
+
+                gp,
+
+                gp_pct,
+
+                grupo["impuesto"],
+
+                grupo["total"],
+            ])
+
+
+        # ----------------------------------------------------
+        # FORMATOS
+        # ----------------------------------------------------
+
+        for row in range(
+            2,
+            ws.max_row + 1
+        ):
+
+            for col in [
+                3,
+                4,
+                5,
+                7,
+                8
+            ]:
+
+                ws.cell(
+                    row,
+                    col
+                ).number_format = (
+                    money_format
+                )
+
+
+            ws.cell(
+                row,
+                6
+            ).number_format = (
+                percent_format
+            )
+
+
+        ws.freeze_panes = "A2"
+
+
+        ajustar_columnas(ws)
+
+
+        # ----------------------------------------------------
+        # GRÁFICO
+        # ----------------------------------------------------
+
+        if ws.max_row >= 2:
+
+            chart = BarChart()
+
+            chart.title = (
+                f"Venta por "
+                f"{titulo_columna}"
+            )
+
+            chart.y_axis.title = (
+                "Venta"
+            )
+
+            chart.x_axis.title = (
+                titulo_columna
+            )
+
+
+            data_chart = Reference(
+
+                ws,
+
+                min_col=3,
+
+                min_row=1,
+
+                max_row=ws.max_row
+            )
+
+
+            categorias = Reference(
+
+                ws,
+
+                min_col=1,
+
+                min_row=2,
+
+                max_row=ws.max_row
+            )
+
+
+            chart.add_data(
+                data_chart,
+                titles_from_data=True
+            )
+
+
+            chart.set_categories(
+                categorias
+            )
+
+
+            chart.height = 8
+            chart.width = 16
+
+
+            ws.add_chart(
+                chart,
+                "J2"
+            )
+
+
+        return ws
+
+
+    # ========================================================
+    # POR CLIENTE
+    # ========================================================
+
+    crear_hoja_estadistica(
+
+        "Por Cliente",
+
+        "Cliente",
+
+        "cliente"
+    )
+
+
+    # ========================================================
+    # POR FABRICANTE
+    # ========================================================
+
+    crear_hoja_estadistica(
+
+        "Por Fabricante",
+
+        "Fabricante",
+
+        "fabricante"
+    )
+
+
+    # ========================================================
+    # POR PM
+    # ========================================================
+
+    crear_hoja_estadistica(
+
+        "Por PM",
+
+        "Project Manager",
+
+        "pm"
+    )
+
+
+    # ========================================================
+    # POR ESTATUS
+    # ========================================================
+
+    ws = crear_hoja_estadistica(
+
+        "Por Estatus",
+
+        "Estatus",
+
+        "estatus"
+    )
+
+
+    # --------------------------------------------------------
+    # PIE DE ESTATUS
+    # --------------------------------------------------------
+
+    if ws.max_row >= 2:
+
+        pie = PieChart()
+
+        pie.title = (
+            "Distribución de PO por estatus"
+        )
+
+
+        labels = Reference(
+
+            ws,
+
+            min_col=1,
+
+            min_row=2,
+
+            max_row=ws.max_row
+        )
+
+
+        data_chart = Reference(
+
+            ws,
+
+            min_col=2,
+
+            min_row=1,
+
+            max_row=ws.max_row
+        )
+
+
+        pie.add_data(
+            data_chart,
+            titles_from_data=True
+        )
+
+
+        pie.set_categories(
+            labels
+        )
+
+
+        pie.height = 8
+        pie.width = 12
+
+
+        ws.add_chart(
+            pie,
+            "J20"
+        )
+
+
+    # ========================================================
+    # POR MES
+    # ========================================================
+
+    ws = wb.create_sheet(
+        "Por Mes"
+    )
+
+
+    ws.append([
+
+        "Mes",
+
+        "# PO",
+
+        "Venta",
+
+        "Costo",
+
+        "Gross Profit",
+
+        "GP %",
+
+        "Impuestos",
+
+        "Total",
+    ])
+
+
+    estilo_header(ws)
+
+
+    meses = defaultdict(
+        lambda: {
+
+            "cantidad": 0,
+
+            "venta": 0.0,
+
+            "costo": 0.0,
+
+            "gp": 0.0,
+
+            "impuesto": 0.0,
+
+            "total": 0.0,
+        }
+    )
+
+
+    for po in datos:
+
+        fecha_po = (
+            po.get("fecha")
+            or ""
+        )
+
+
+        if len(fecha_po) >= 7:
+
+            mes = fecha_po[:7]
+
+        else:
+
+            mes = "Sin fecha"
+
+
+        calc = calcular(po)
+
+
+        grupo = meses[mes]
+
+
+        grupo[
+            "cantidad"
+        ] += 1
+
+
+        grupo[
+            "venta"
+        ] += calc["venta"]
+
+
+        grupo[
+            "costo"
+        ] += calc["costo"]
+
+
+        grupo[
+            "gp"
+        ] += calc["gp"]
+
+
+        grupo[
+            "impuesto"
+        ] += calc["impuesto"]
+
+
+        grupo[
+            "total"
+        ] += calc["total"]
+
+
+    # --------------------------------------------------------
+    # Orden cronológico
+    # --------------------------------------------------------
+
+    meses_ordenados = sorted(
+
+        meses.items(),
+
+        key=lambda x:
+            (
+                x[0] == "Sin fecha",
+                x[0]
+            )
+    )
+
+
+    for mes, grupo in meses_ordenados:
+
+        venta = grupo["venta"]
+
+        gp = grupo["gp"]
+
+
+        gp_pct = (
+
+            gp / venta
+
+            if venta
+
+            else 0
+
+        )
+
+
+        ws.append([
+
+            mes,
+
+            grupo["cantidad"],
+
+            venta,
+
+            grupo["costo"],
+
+            gp,
+
+            gp_pct,
+
+            grupo["impuesto"],
+
+            grupo["total"],
+        ])
+
+
+    for row in range(
+        2,
+        ws.max_row + 1
+    ):
+
+        for col in [
+            3,
+            4,
+            5,
+            7,
+            8
+        ]:
+
+            ws.cell(
+                row,
+                col
+            ).number_format = (
+                money_format
+            )
+
+
+        ws.cell(
+            row,
+            6
+        ).number_format = (
+            percent_format
+        )
+
+
+    ajustar_columnas(ws)
+
+
+    # --------------------------------------------------------
+    # GRÁFICO MENSUAL
+    # --------------------------------------------------------
+
+    if ws.max_row >= 2:
+
+        chart = LineChart()
+
+        chart.title = (
+            "Evolución mensual"
+        )
+
+        chart.y_axis.title = (
+            "Valor"
+        )
+
+        chart.x_axis.title = (
+            "Mes"
+        )
+
+
+        data_chart = Reference(
+
+            ws,
+
+            min_col=3,
+
+            max_col=5,
+
+            min_row=1,
+
+            max_row=ws.max_row
+        )
+
+
+        categorias = Reference(
+
+            ws,
+
+            min_col=1,
+
+            min_row=2,
+
+            max_row=ws.max_row
+        )
+
+
+        chart.add_data(
+            data_chart,
+            titles_from_data=True
+        )
+
+
+        chart.set_categories(
+            categorias
+        )
+
+
+        chart.height = 9
+        chart.width = 18
+
+
+        ws.add_chart(
+            chart,
+            "J2"
+        )
+
+
+    # ========================================================
+    # GUARDAR EN MEMORIA
+    # ========================================================
+
+    buffer = BytesIO()
+
+
+    wb.save(
+        buffer
+    )
+
+
+    buffer.seek(0)
+
+
+    fecha_archivo = datetime.now().strftime(
+        "%Y%m%d_%H%M%S"
+    )
+
+
+    nombre_archivo = (
+        f"estadisticas_po_"
+        f"{fecha_archivo}.xlsx"
+    )
+
+
+    return StreamingResponse(
+
+        buffer,
+
+        media_type=(
+            "application/"
+            "vnd.openxmlformats-officedocument."
+            "spreadsheetml.sheet"
+        ),
+
+        headers={
+
+            "Content-Disposition":
+                (
+                    f'attachment; '
+                    f'filename="{nombre_archivo}"'
+                )
+        }
+    )
+
+# ============================================================
+# FRONTEND
+#
+# IMPORTANTE:
+# debe quedar AL FINAL porque "/" captura las rutas estáticas.
+# ============================================================
+
+app.mount(
+    "/",
+    StaticFiles(
+        directory=STATIC_DIR,
+        html=True
+    ),
+    name="static"
+)

@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    >
+
+    <title>NEC de Colombia S.A. - Seguimiento comercial</title>
+
+    <link
+        rel="stylesheet"
+        href="/style.css"
+    >
+</head>
+
+
+<body>
+
+<!-- =========================================================
+     HEADER
+     ========================================================= -->
+
+<header>
+
+    <div>
+        <h1>CRM</h1>
+        <span>Seguimiento comercial</span>
+    </div>
+
+    <div class="header-buttons">
+
+        <button onclick="showClientForm()">
+            ＋ Cliente
+        </button>
+
+        <button onclick="showIssueForm()">
+            ＋ Nuevo Issue
+        </button>
+
+        <button
+            class="primary"
+            onclick="exportIssues()">
+            📊 Exportar Excel
+        </button>
+
+    </div>
+
+</header>
+
+
+<!-- =========================================================
+     MAIN
+     ========================================================= -->
+
+<main>
+
+
+    <!-- =====================================================
+         DASHBOARD
+         ===================================================== -->
+
+    <section
+        id="dashboard"
+        class="dashboard"
+    >
+
+        <div class="card">
+            <span>Abiertos</span>
+            <strong id="count-open">
+                0
+            </strong>
+        </div>
+
+        <div class="card">
+            <span>Criticidad alta</span>
+            <strong id="count-high">
+                0
+            </strong>
+        </div>
+
+        <div class="card">
+            <span>Cerrados</span>
+            <strong id="count-closed">
+                0
+            </strong>
+        </div>
+
+        <div class="card">
+            <span>Clientes</span>
+            <strong id="count-clients">
+                0
+            </strong>
+        </div>
+
+    </section>
+
+
+    <!-- =====================================================
+         FILTROS
+         ===================================================== -->
+
+    <section class="filters">
+
+
+        <!-- PAÍS -->
+
+        <select id="filter-country">
+
+            <option value="">
+                Todos los países
+            </option>
+
+            <option value="Argentina">
+                Argentina
+            </option>
+
+            <option value="Bolivia">
+                Bolivia
+            </option>
+
+            <option value="Brasil">
+                Brasil
+            </option>
+
+            <option value="Chile">
+                Chile
+            </option>
+
+            <option value="Colombia">
+                Colombia
+            </option>
+
+            <option value="Costa Rica">
+                Costa Rica
+            </option>
+
+            <option value="Ecuador">
+                Ecuador
+            </option>
+
+            <option value="El Salvador">
+                El Salvador
+            </option>
+
+            <option value="Guatemala">
+                Guatemala
+            </option>
+
+            <option value="Honduras">
+                Honduras
+            </option>
+
+            <option value="México">
+                México
+            </option>
+
+            <option value="Nicaragua">
+                Nicaragua
+            </option>
+
+            <option value="Panamá">
+                Panamá
+            </option>
+
+            <option value="Paraguay">
+                Paraguay
+            </option>
+
+            <option value="Perú">
+                Perú
+            </option>
+
+            <option value="República Dominicana">
+                República Dominicana
+            </option>
+
+            <option value="Uruguay">
+                Uruguay
+            </option>
+
+            <option value="Venezuela">
+                Venezuela
+            </option>
+
+        </select>
+
+
+        <!-- CLIENTE -->
+
+        <select id="filter-client">
+
+            <option value="">
+                Todos los clientes
+            </option>
+
+        </select>
+
+
+        <!-- ESTADO -->
+
+        <select id="filter-status">
+
+            <option value="">
+                Todos los estados
+            </option>
+
+            <option value="Abierto">
+                Abierto
+            </option>
+
+            <option value="Cerrado">
+                Cerrado
+            </option>
+
+        </select>
+
+
+        <!-- CRITICIDAD -->
+
+        <select id="filter-critical">
+
+            <option value="">
+                Todas las criticidades
+            </option>
+
+            <option value="Alta">
+                Alta
+            </option>
+
+            <option value="Media">
+                Media
+            </option>
+
+            <option value="Baja">
+                Baja
+            </option>
+
+        </select>
+
+
+        <!-- BUSCADOR -->
+
+        <input
+            id="search"
+            type="text"
+            placeholder="Buscar cliente o issue..."
+        >
+
+    </section>
+
+
+    <!-- =====================================================
+         TABLA DE ISSUES
+         ===================================================== -->
+
+    <section class="table-container">
+
+        <table>
+
+            <thead>
+
+                <tr>
+
+                    <th>
+                        País
+                    </th>
+
+                    <th>
+                        Cliente
+                    </th>
+
+                    <th>
+                        Issue
+                    </th>
+
+                    <th>
+                        Estado
+                    </th>
+
+                    <th>
+                        Criticidad
+                    </th>
+
+                    <th>
+                        Actualización
+                    </th>
+
+                    <th>
+                        Pre-sales
+                    </th>
+
+                    <th>
+                        PM
+                    </th>
+
+                    <th>
+                        Marca
+                    </th>
+
+                </tr>
+
+            </thead>
+
+
+            <tbody id="issues-table">
+
+                <!--
+                    app.js inserta aquí
+                    los issues.
+                -->
+
+            </tbody>
+
+        </table>
+
+    </section>
+
+
+
+    <!-- =====================================================
+         DETALLE DEL ISSUE
+         ===================================================== -->
+
+    <section
+        id="detail"
+        class="detail hidden"
+    >
+
+        <button
+            class="back"
+            onclick="closeDetail()"
+        >
+            ← Volver
+        </button>
+
+
+        <!-- Información principal -->
+
+<div id="issue-info">
+
+    <h2>Información General</h2>
+
+    <div class="issue-edit-grid">
+
+        <!-- País -->
+        <div class="field">
+            <label>País</label>
+
+            <select id="edit-country"></select>
+        </div>
+
+        <!-- Cliente -->
+        <div class="field">
+            <label>Cliente</label>
+
+            <select id="edit-client"></select>
+        </div>
+
+        <!-- Estado -->
+        <div class="field">
+            <label>Estado</label>
+
+            <select id="edit-status">
+
+                <option>Abierto</option>
+                <option>Cerrado</option>
+
+            </select>
+        </div>
+
+        <!-- Criticidad -->
+        <div class="field">
+            <label>Criticidad</label>
+
+            <select id="edit-critical">
+
+                <option>Alta</option>
+                <option>Media</option>
+                <option>Baja</option>
+
+            </select>
+        </div>
+
+        <!-- Marca -->
+        <div class="field">
+            <label>Marca</label>
+
+            <input id="edit-brand">
+        </div>
+
+        <!-- Pre Sales -->
+        <div class="field">
+            <label>Pre-sales</label>
+
+            <input id="edit-presales">
+        </div>
+
+        <!-- PM -->
+        <div class="field">
+            <label>Project Manager</label>
+
+            <input id="edit-pm">
+        </div>
+
+        <!-- AM -->
+        <div class="field">
+            <label>AM Fabricante</label>
+
+            <input id="edit-am">
+        </div>
+
+        <!-- Peer -->
+        <div class="field">
+            <label>Peer Cliente</label>
+
+            <input id="edit-peer">
+        </div>
+
+    </div>
+
+    <div style="margin-top:25px">
+
+        <button
+            class="primary"
+            onclick="saveIssue()">
+
+            💾 Guardar cambios
+
+        </button>
+
+    </div>
+
+</div>
+
+<hr>
+
+<h2>Historial</h2>
+
+<div id="timeline"></div>
+
+<hr>
+
+<h3>Nueva actualización</h3>
+
+<textarea
+    id="new-update"
+    placeholder="Nueva actualización">
+</textarea>
+
+<input
+    id="update-author"
+    placeholder="Autor">
+
+<button onclick="addUpdate()">
+
+    Agregar actualización
+
+</button>
+
+        <div id="timeline">
+        </div>
+
+
+        
+
+    </section>
+
+
+</main>
+
+
+
+<!-- =========================================================
+     MODAL: NUEVO ISSUE
+     ========================================================= -->
+
+<div
+    id="issue-modal"
+    class="modal hidden"
+>
+
+    <div class="modal-content">
+
+        <h2>
+            Nuevo Issue
+        </h2>
+        
+            <!-- PAÍS -->
+
+            <select id="issue-country">
+
+                <option value="">
+                    Seleccione país...
+                </option>
+
+            </select>
+
+
+            <!-- CLIENTE -->
+
+            <select id="issue-client" disabled>
+
+                <option value="">
+                    Primero seleccione un país...
+                </option>
+
+            </select>
+
+
+        <!-- ISSUE -->
+
+        <input
+            id="issue-title"
+            type="text"
+            placeholder="Issue"
+        >
+
+
+        <!-- ESTADO -->
+
+        <select id="issue-status">
+
+            <option value="Abierto">
+                Abierto
+            </option>
+
+            <option value="Cerrado">
+                Cerrado
+            </option>
+
+        </select>
+
+
+        <!-- CRITICIDAD -->
+
+        <select id="issue-critical">
+
+            <option value="Alta">
+                Alta
+            </option>
+
+            <option
+                value="Media"
+                selected
+            >
+                Media
+            </option>
+
+            <option value="Baja">
+                Baja
+            </option>
+
+        </select>
+
+
+        <!-- PRE SALES -->
+
+        <input
+            id="issue-presales"
+            type="text"
+            placeholder="Pre-sales"
+        >
+
+
+        <!-- PROJECT MANAGER -->
+
+        <input
+            id="issue-pm"
+            type="text"
+            placeholder="Project Manager"
+        >
+
+
+        <!-- MARCA -->
+
+        <input
+            id="issue-brand"
+            type="text"
+            placeholder="Marca"
+        >
+
+
+        <!-- AM FABRICANTE -->
+
+        <input
+            id="issue-am"
+            type="text"
+            placeholder="AM Fabricante"
+        >
+
+
+        <!-- PEER -->
+
+        <input
+            id="issue-peer"
+            type="text"
+            placeholder="Peer en cliente"
+        >
+
+
+        <!-- BOTONES -->
+
+        <div class="modal-buttons">
+
+            <button onclick="createIssue()">
+                Guardar
+            </button>
+
+            <button onclick="hideIssueForm()">
+                Cancelar
+            </button>
+
+        </div>
+
+    </div>
+
+</div>
+
+
+
+<!-- =========================================================
+     MODAL: NUEVO CLIENTE
+     ========================================================= -->
+
+<div
+    id="client-modal"
+    class="modal hidden"
+>
+
+    <div class="modal-content">
+
+        <h2>
+            Nuevo cliente
+        </h2>
+
+
+        <!-- NOMBRE -->
+
+        <input
+            id="client-name"
+            type="text"
+            placeholder="Nombre del cliente"
+        >
+
+
+        <!-- PAÍS -->
+
+        <select id="client-country">
+
+            <option value="">
+                Seleccione país...
+            </option>
+
+            <option value="Argentina">
+                Argentina
+            </option>
+
+            <option value="Bolivia">
+                Bolivia
+            </option>
+
+            <option value="Brasil">
+                Brasil
+            </option>
+
+            <option value="Chile">
+                Chile
+            </option>
+
+            <option value="Colombia">
+                Colombia
+            </option>
+
+            <option value="Costa Rica">
+                Costa Rica
+            </option>
+
+            <option value="Ecuador">
+                Ecuador
+            </option>
+
+            <option value="El Salvador">
+                El Salvador
+            </option>
+
+            <option value="Guatemala">
+                Guatemala
+            </option>
+
+            <option value="Honduras">
+                Honduras
+            </option>
+
+            <option value="México">
+                México
+            </option>
+
+            <option value="Nicaragua">
+                Nicaragua
+            </option>
+
+            <option value="Panamá">
+                Panamá
+            </option>
+
+            <option value="Paraguay">
+                Paraguay
+            </option>
+
+            <option value="Perú">
+                Perú
+            </option>
+
+            <option value="República Dominicana">
+                República Dominicana
+            </option>
+
+            <option value="Uruguay">
+                Uruguay
+            </option>
+
+            <option value="Venezuela">
+                Venezuela
+            </option>
+
+        </select>
+
+
+        <div class="modal-buttons">
+
+            <button onclick="createClient()">
+                Guardar
+            </button>
+
+            <button onclick="hideClientForm()">
+                Cancelar
+            </button>
+
+        </div>
+
+    </div>
+
+</div>
+
+
+
+<!-- =========================================================
+     JAVASCRIPT
+     ========================================================= -->
+
+<script src="/app.js"></script>
+
+</body>
+</html>
